@@ -4,7 +4,7 @@ Run this before the station goes live. It checks the Ops Hub (Lovable) build, th
 
 | Item | Value |
 |---|---|
-| Ops Hub project | Operations Hub V2 (Lovable, project `e4eaab6e-4ae5-46f8-ab34-6c2c48434f6b`), build commit `7a60d1ac` |
+| Ops Hub project | Operations Hub V2 (Lovable, project `e4eaab6e-4ae5-46f8-ab34-6c2c48434f6b`), build commit `7a60d1ac`, plus the draft "Poka-yoke: exact fail reasons and key test" once accepted |
 | Ops Hub addresses | `https://opshub.utemaster.com`, `https://umopshub.lovable.app`, preview `https://id-preview--e4eaab6e-...lovable.app` |
 | Ingest function | `https://bhviwenfznilluoxftva.supabase.co/functions/v1/pokayoke-ingest` |
 | Station | `http://127.0.0.1:8080` on the shop-floor PC |
@@ -41,7 +41,7 @@ where pubname='supabase_realtime' and tablename='pokayoke_launches';
 - [ ] In Lovable, open `supabase/functions/box-upload-worker`. It handles `record_type = 'pokayoke'` by uploading the record JSON + photo from `pokayoke-images`.
 
 ### 1.4 Secret for station-started checks (optional)
-- [ ] `POKAYOKE_INGEST_KEY` is set in Lovable Cloud → Secrets (only needed for checks started on the station without the Ops Hub button). The same value goes in the station's `secrets.json` → `export.webhook.token`.
+- [ ] `POKAYOKE_INGEST_KEY` is set in Lovable Cloud → Secrets (only needed for checks started on the station without the Ops Hub button). Type the same value on the station: Setup → 3. Ops Hub → **Save key** → **Test connection** = "Ops Hub answered and accepts the key".
 
 ---
 
@@ -109,7 +109,7 @@ Assign the checklist to order `TEST123` and open it in QC execution.
 
 ## 4. End-to-end (station PC + Ops Hub)
 
-Station prep: `install_windows.bat` has been run, and `settings.json` has the ingest URL, `export.webhook.enabled: true` and `ops_hub_origins` including `https://opshub.utemaster.com`. A board is taught whose Board ID (or learned model barcode) equals the order's assembly item, or the step's Model override.
+Station prep: INSTALL has been run and Setup → Health shows no red rows. A board is taught whose Board ID (or learned model barcode) equals the order's assembly item, or the step's Model override.
 
 After each scenario run the check query:
 ```sql
@@ -130,14 +130,14 @@ limit 10;
 | # | Scenario | Do | Expect in Ops Hub | Expect in DB |
 |---|---|---|---|---|
 | 4.1 | **PASS** | Launch → board complete | Station opens straight on verify for TEST123. Auto-confirms. **Return to Ops Hub** closes the tab. Chip = PASS, photo thumbnail shows | launch `completed`/PASS; events `started` + `completed`; step `passed=true`, value PASS, notes "Poka-yoke PASS", step_photo true; box job `done` |
-| 4.2 | **FAIL → re-check** | Launch with 2 bolts missing → CONFIRM → add bolts → RE-CHECK | Chip FAIL with "Need 2 more M8 x 25 flange bolt", then PASS | 2 `completed` events; step ends `passed=true` (latest wins) |
+| 4.2 | **FAIL → re-check** | Launch with 2 bolts missing → CONFIRM → add bolts → RE-CHECK | Chip FAIL with what is wrong, why and what to do, the same words as on the station. Then PASS | 2 `completed` events; step ends `passed=true` (latest wins) |
 | 4.3 | **FAIL → secondary QC** | Leave a part off → CONFIRM → Secondary QC confirm (different initials + note) | Chip **QC confirmed (initials)** | launch `qc_confirmed`; step `passed=true`, value QC_CONFIRMED, notes "Physically confirmed by secondary QC (AB): …" |
 | 4.4 | **Same-person QC blocked** | In 4.3 type the operator's own initials | Station refuses | No `qc_confirmed` event |
 | 4.5 | **Station closed** | Close the station app → Launch | `pokayoke://` starts it and the verify screen opens | As 4.1 |
 | 4.6 | **Network drop** | Unplug network → run a check → reconnect | Chip updates within ~60 s of reconnect | Event arrives once (no duplicates) |
-| 4.7 | **Bad light** | Cover the camera or switch the lights off during verify → CONFIRM | Station shows CHECK LIGHTING. Chip FAIL (NO_RESULT) | value NO_RESULT, step `passed=false` |
-| 4.8 | **Wrong board** | Put a different board under the camera | Station shows WRONG BOARD | step `passed=false` |
-| 4.9 | **Model not taught** | Override the step's model to an untaught ID → Launch | Station opens on the model step with "teach it once with LEARN MODE" | No result until taught |
+| 4.7 | **Bad light** | Cover the camera or switch the lights off during verify → CONFIRM | Station says the picture is too dark and what to do. Chip COULDN'T CHECK, with the reason | value NO_RESULT, step `passed=false` |
+| 4.8 | **Wrong board** | Put a different board under the camera | Station says it is the wrong board and why. The reason is on the step | step `passed=false` |
+| 4.9 | **Model not taught** | Override the step's model to an untaught ID → Launch | Station says the model isn't taught and offers to teach it | No result until taught |
 | 4.10 | **Return link safety** | Open `http://127.0.0.1:8080/launch?order=TEST123&return=https://example.com` | No **Return to Ops Hub** button is offered | n/a |
 | 4.11 | **Manual override** | MES editor → Override with a reason | Step completes | notes "Manual override: <reason>" |
 | 4.12 | **Multi-qty order** | Checklist with Multiple Quantity WO, item 2 → Launch | Result lands on item 2 only | `item_number = 2` |
@@ -156,8 +156,8 @@ where order_number='TEST123' order by received_at desc limit 3;
 - [ ] `finished_at` is within a minute of `received_at` (NZ time is stored correctly, not 12–13 h out)
 
 ### 4.15 Station side
-- [ ] Station `/log` shows each check with Export = `sent: webhook`
-- [ ] `results/outbox/pending` is empty after the network test
+- [ ] Station order log shows each check as sent
+- [ ] Setup → Health → Ops Hub shows 0 waiting after the network test
 
 ---
 
@@ -199,11 +199,11 @@ Remove the test checklist step from the "Poka-yoke Verify" checklist in the buil
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Launch does nothing, no prompt | Station not running and `pokayoke://` not registered | Run `install_windows.bat` on that PC |
-| "Test station" fails but the app is running | Browser blocked local network access, or the page address isn't in `ops_hub_origins` | Allow local network access for Ops Hub; add the address to `settings.json` → restart the station |
-| Station result never reaches Ops Hub | Wrong ingest URL, webhook disabled, or no network | Check `settings.json` → `export.webhook`; station `/log` Export column shows the error |
+| Launch does nothing, no prompt | Station not running and `pokayoke://` not registered | Run INSTALL on that PC |
+| "Test station" fails but the app is running | Browser blocked local network access | Click the padlock beside the address → allow local network access. The launch button still works without it |
+| Station result never reaches Ops Hub | Wrong ingest URL, webhook disabled, or no network | Setup → Test connection says which. The order log shows the exact error for each check |
 | `401` for launched checks | Launch older than 12 h, or the order on the station differs from the launch | Relaunch from the checklist |
-| `401` for station-started checks | `POKAYOKE_INGEST_KEY` not set, or it differs from `secrets.json` | Set the same value in both |
+| `401` for station-started checks | `POKAYOKE_INGEST_KEY` not set, or it differs from the station's key | Set the secret in Ops Hub, type the same value on Setup |
 | Step stays open after PASS | Result written to a different `item_number`, or realtime off | Run 1.2 and the section 4 query |
 | No photo in Box | Box job error | `box_upload_jobs.last_error` for `record_type='pokayoke'`; Integrations → Box → Retry failed |
-| Times 12–13 h out | Station running an old build without timezone stamps | Update the station to this version |
+| Times 12–13 h out | Station running an old build without timezone stamps | Run INSTALL again |

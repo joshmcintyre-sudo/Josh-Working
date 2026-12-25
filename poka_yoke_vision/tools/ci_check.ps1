@@ -44,3 +44,4 @@ Must ((Invoke-RestMethod http://127.0.0.1:8080/api/setup).station_name -eq 'CI-1
 Must (Test-Path (Join-Path $Root 'data\boards\DEMO-HILUX-01\board.json')) 'the board is back'
 cmd /c "`"$(Join-Path $Root 'app\RESTORE.bat')`" `"$(Join-Path $Root 'app\README.md')`" < NUL"
 Must ($LASTEXITCODE -ne 0) 'a file that is not a backup is refused'
+exit 0        # the refused file above left an exit code of 1

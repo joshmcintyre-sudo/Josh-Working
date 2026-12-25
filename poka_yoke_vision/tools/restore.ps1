@@ -8,10 +8,9 @@ try {
     if (-not (Test-Path -LiteralPath $Zip)) { throw "Can't find $Zip" }
     if (-not (Test-Path (Join-Path $Root 'app\station.pyw'))) { throw 'Run INSTALL on this PC first, then restore.' }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $z = [IO.Compression.ZipFile]::OpenRead($Zip)
-    try { $names = @($z.Entries | ForEach-Object { $_.FullName }) } finally { $z.Dispose() }
-    if (-not ($names -contains 'results/order_log.db')) { throw "$Zip isn't a station backup (no order log inside)." }
-    $port = Get-StationPort $Root
+    $names = @()
+    try { $z = [IO.Compression.ZipFile]::OpenRead($Zip); $names = @($z.Entries | ForEach-Object { $_.FullName }); $z.Dispose() } catch { }
+    if (-not ($names -contains 'results/order_log.db')) { throw "$(Split-Path $Zip -Leaf) isn't a station backup, or it is damaged. Nothing was changed. Try another day's zip." }
     Stop-Station $Root
     $aside = Join-Path $data ('before-restore-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
     New-Item -ItemType Directory $aside | Out-Null

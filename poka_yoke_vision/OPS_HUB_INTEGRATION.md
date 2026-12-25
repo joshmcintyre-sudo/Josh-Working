@@ -1,65 +1,40 @@
-# Poka-yoke station ↔ Ops Hub (Operations Hub V2)
+# Launch from Ops Hub or Production Controls
 
-Ops Hub launches the station from an MES checklist step. The result comes back into that step, and the photo is archived through Ops Hub's existing Box link. The station does not upload to Box itself.
+Both open the station on the same PC with the job filled in, and both get the result back.
 
 ```text
-Ops Hub MES checklist (browser, logged in)          Station PC (this app, http://127.0.0.1:8080)
- ─ step "Poka-yoke board check"
- ─ [Launch Poka-Yoke check] ──creates pokayoke_launches row (launch_id)
-        └─ opens /launch?launch_id&order&model&operator&return ─▶ skips order/model scan, verifies board
-                                                                 ├─ PASS ─▶ "Now ready to bag and package kit"
-                                                                 └─ FAIL ─▶ fix / re-check / secondary QC confirm
- ◀── pokayoke-ingest (edge function) ◀── started / completed / qc_confirmed + photo (queued, retried)
- ─ step result written to qc_check_results (passed, value, notes, photo)
- ─ box_upload_jobs → existing box-upload-worker → order's Box folder
- ◀── [Return to Ops Hub] closes the station tab
+Ops Hub checklist step ──┐                              ┌─ result page > Back to Ops Hub / Production Controls
+Production Controls card ┴─ pokayoke://launch?… ─▶ station ┤
+                                                        └─ pokayoke-ingest (Ops Hub) ─▶ step result, photo, Box
 ```
 
-## What Ops Hub already has (checked 12/10/2026)
+## The link
 
-| Item | Detail |
+`pokayoke://launch?order=W234566&model=CC4-CSA39-SW&operator=JM&return=<page address>`
+If the station is already running, `http://127.0.0.1:8080/launch?…` does the same.
+
+| Field | |
 |---|---|
-| Orders | `production_orders.order_number` = `W270530`, `S99289`...; `assembly_item` (from NetSuite) = the model, which is passed to the station |
-| Checklist steps | `qc_check_items.check_type`: `pass_fail` (249), `photo` (75), `yes_no` (40), `data_entry` (24), `multi_photo` (1). Built in `src/components/mes/ChecklistsTab.tsx` |
-| Step results | `qc_check_results` (order_id, checklist_id, check_item_id, item_number, passed, value, notes, photo_path, checked_by, checked_at) |
-| Box | `box-upload-worker` + `box_upload_jobs` already archive QC files per order |
-| Station address | `integration_connections` table (provider / base_url) |
+| `order` | Required. `W` or `S` and 4 to 10 digits |
+| `model` | Assembly item. Taught: goes straight to checking. Placeholders such as "No WO entered" are ignored |
+| `operator`, `step`, `checklist` | Shown on the station and kept with the result |
+| `launch_id` | Ops Hub only. Puts the result on the right checklist step without a key |
+| `return` | Only used for addresses in `launch_origins` (`settings.json`). Comes back with `py_result` (PASS, FAIL, NO_RESULT, QC_CONFIRMED), `py_order` and `py_record` |
 
-## Station side (done)
+Any other screen can use the same link: add its address to `launch_origins`.
 
-- `GET /launch?launch_id=&order=&model=&operator=&checklist=&step=&return=` opens the operator screen and goes straight to verify when the model is taught (else learn mode, model pre-filled).
-- `return` is only honoured for origins in `ops_hub_origins` (default `https://*.lovable.app`; add your custom domain).
-- `GET /api/ping` answers Ops Hub with CORS and Private Network Access headers, so Ops Hub can check the app is running.
-- `pokayoke://launch?...` links start the app if it isn't running (`install_windows.bat` registers this and starts the app at login).
-- Every record carries `launch_id` and `launch` {checklist, step, model, source}. Events: `started`, `completed`, `qc_confirmed` (a re-check sends another `completed`; latest wins).
-- **Return to Ops Hub** button on the result screen.
+## What Ops Hub receives
 
-Station settings (now set in `settings.json`; Ops Hub build commit `7a60d1ac`, 12/10/2026):
-```json
-"ops_hub_origins": ["https://opshub.utemaster.com", "https://umopshub.lovable.app", "https://*.lovable.app"],
-"export": {
-  "webhook": {"enabled": true, "url": "https://bhviwenfznilluoxftva.supabase.co/functions/v1/pokayoke-ingest",
-              "token_header": "x-pokayoke-key", "send_started": true, "send_image": true},
-  "box": {"enabled": false}
-}
-```
-No key is needed for launched checks: the one-time `launch_id` authenticates them. A key (`POKAYOKE_INGEST_KEY` in Ops Hub, `token` in `secrets.json`) is only needed for checks started on the station itself.
+`POST` to `pokayoke-ingest`: `record` (JSON) and `image` (JPG). Events: `started`, `completed`, `qc_confirmed`. Kept on the station and retried until delivered.
 
-## Ops Hub build (sent to Lovable)
+- With `launch_id`: no key needed, for 12 hours after the button was pressed.
+- Started on the station, from Production Controls or a phone: needs the key. Ops Hub > Cloud > Secrets > `POKAYOKE_INGEST_KEY`, then type the same value on the station's Setup page.
+- `reasons` lists what, why and do for every result that isn't a pass.
 
-The prompt sent to the Operations Hub V2 project is in the session history and summarised here:
-1. New step type **Poka-yoke Board Check** (`check_type = 'pokayoke'`) in the checklist builder, with an optional model override per step.
-2. `pokayoke_launches` (one row per button press; its id is the `launch_id`) and `pokayoke_inspections` (every station event).
-3. QC execution: **Launch Poka-Yoke check** button → ping station → open `/launch` (or `pokayoke://` if it's not running) → live status → step passes on PASS / QC confirmed. Operators can't tick it manually.
-4. `pokayoke-ingest` edge function: validates `launch_id` (or the key), stores the event and photo, writes `qc_check_results`, queues Box upload through the existing worker.
-5. Integrations card: station URL and recent checks.
+## Production Controls (NetSuite)
 
-## Test plan
+A **Kit check** button on Canopy, Lid and GF Lid Final Assembly cards. It shows **Kit checked** or **Kit failed · recheck** from the latest result, for everyone. It is never needed to build. The change is in the NetSuite repo (KIT-CHECK-1), not here.
 
-Full step-by-step verification with SQL checks and sign-off: [OPS_HUB_VERIFICATION.md](OPS_HUB_VERIFICATION.md). Quick version:
+## Checks
 
-1. Station PC: run `install_windows.bat`, teach one board whose Board ID or learned barcode = the order's assembly item.
-2. Ops Hub: add a Poka-yoke step to a test checklist (e.g. on order `TEST123`) → **Launch** → station opens on the verify screen.
-3. PASS → Return to Ops Hub → step shows PASS with photo; Box folder for the order gets the JPG.
-4. Remove a part → FAIL → step stays open with "Need 2 more ..." → Secondary QC confirm → step passes as QC confirmed.
-5. Close the station app → Launch again → `pokayoke://` starts it.
+Go-live steps with SQL: [OPS_HUB_VERIFICATION.md](OPS_HUB_VERIFICATION.md).
