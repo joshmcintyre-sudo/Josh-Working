@@ -1,4 +1,0 @@
--r requirements.in
-pytest
-pytest-xdist
-reportlab                 # builds the start guide PDF
