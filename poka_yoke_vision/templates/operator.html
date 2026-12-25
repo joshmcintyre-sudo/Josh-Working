@@ -367,7 +367,7 @@ $("returnBtn").onclick = () => {
   const u = new URL(ctx.launch.return_url);                 // the other screen can show the outcome straight away
   u.searchParams.set("py_result", ctx.record.result); u.searchParams.set("py_order", ctx.order.order_ref); u.searchParams.set("py_record", ctx.record.id);
   if (window.opener) window.close();                        // opened as a new tab: closing it lands back on that screen
-  setTimeout(() => { location.href = u.href; }, 150);
+  setTimeout(() => location.replace(u.href), 150);           // replace: that page can then close this tab by itself
 };
 $("nextOrder").onclick = () => { ctx.board = ctx.order = ctx.launch = null; show("idle"); };
 
