@@ -39,12 +39,12 @@ def _opencv(gray: np.ndarray) -> list[dict]:
             for t, p in zip(texts, pts) if t]
 
 
-def decode(frame: np.ndarray) -> list[dict]:
+def decode(frame: np.ndarray, retry: bool = True) -> list[dict]:
     """All barcodes in the frame: [{text, format, points}]. Retries upscaled for small labels."""
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
     reader = _zxing if zxingcpp is not None else _opencv
     codes = reader(gray)
-    if not codes and max(gray.shape) < 2400:   # small label far from an overhead camera
+    if retry and not codes and max(gray.shape) < 2400:   # small label far from an overhead camera
         big = cv2.resize(gray, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
         codes = [{**c, "points": [(x // 2, y // 2) for x, y in c["points"]]} for c in reader(big)]
     seen, uniq = set(), []

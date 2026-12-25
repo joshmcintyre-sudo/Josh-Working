@@ -90,6 +90,8 @@ class Quality:
     brightness: float = 0.0       # median grey of the visible board, 0-255
     clipped: float = 0.0          # share of board pixels blown out
     relative: float = 1.0         # board brightness vs the taught reference
+    why: str = ""
+    do: str = ""
 
 
 def assess(live: np.ndarray, ref: np.ndarray | None = None, mask: np.ndarray | None = None) -> Quality:
@@ -113,8 +115,28 @@ def assess(live: np.ndarray, ref: np.ndarray | None = None, mask: np.ndarray | N
     q = Quality(True, "", round(bright, 1), round(clipped, 3), round(rel, 2))
     if bright < 18 or rel < 0.12:
         q.ok, q.message = False, "CHECK LIGHTING - too dark, turn lights on / open the camera"
+        q.why = f"The board is only {rel:.0%} as bright as when it was taught." if ref is not None and rel < 0.9 else \
+            f"The picture is nearly black (brightness {bright:.0f} of 255)."
+        q.do = "Turn on the bench light and check nothing covers the camera."
     elif clipped > 0.25:
         q.ok, q.message = False, "CHECK LIGHTING - glare or over-exposed, reduce light or move the lamp"
+        q.why = f"{clipped:.0%} of the board is burnt out to pure white (limit 25%)."
+        q.do = "Move or dim the lamp, or shade the board from direct sun."
     elif spread < 4:
         q.ok, q.message = False, "CHECK CAMERA - image is blank or the lens is covered"
+        q.why = "The picture is one flat colour with nothing in it."
+        q.do = "Take the lens cover off, wipe the lens and check the camera points at the board."
     return q
+
+
+def sharpness(img: np.ndarray, mask: np.ndarray | None = None) -> float:
+    """Edge strength relative to contrast: drops when the camera is out of focus, not when the light changes."""
+    s = 960 / img.shape[1]
+    g = cv2.cvtColor(cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA) if s < 1 else img, cv2.COLOR_BGR2GRAY)
+    g = cv2.GaussianBlur(g, (3, 3), 0)
+    lap = np.abs(cv2.Laplacian(g, cv2.CV_32F))
+    if mask is not None:
+        k = cv2.resize(mask, (g.shape[1], g.shape[0]), interpolation=cv2.INTER_NEAREST) > 0
+        if k.sum() > 1000:
+            lap, g = lap[k], g[k]
+    return float(np.percentile(lap, 99) / (np.std(g) + 4))

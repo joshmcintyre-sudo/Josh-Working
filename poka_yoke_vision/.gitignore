@@ -1,7 +1,19 @@
+# station data: photos, results, keys and per-PC settings never go in the repo
+boards/
 results/
 demo_images/
-boards/DEMO-HILUX-01/
+logs/
+data/
+station.json
+secrets.json
+secrets.enc.json
+phone.json
+phone.crt
+phone.key
+.phone-key
+.session-key
+.pokayoke-data
 .venv/
 __pycache__/
 .pytest_cache/
-secrets.json
+dist/

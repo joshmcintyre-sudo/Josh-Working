@@ -10,17 +10,66 @@ import numpy as np
 
 from .board import Board, Component
 from . import colour, lighting
-from .inspector import Aligner
+from .inspector import Aligner, Landmarks
 
 STEPS = ("empty", "part", "name", "repeat", "done")
 
 
-def find_added_part(prev: np.ndarray, curr: np.ndarray, min_frac: float = 0.0004, pad: int = 12):
+def propose_outline(img: np.ndarray) -> list[list[int]] | None:
+    """4 corners of the board (the big flat panel in the middle of the picture), or None when it isn't clear.
+    Order: top-left, top-right, bottom-right, bottom-left."""
+    s = 480 / max(img.shape[:2])
+    small = cv2.GaussianBlur(cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA), (5, 5), 0)
+    h, w = small.shape[:2]
+    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32)
+    mid = lab[h // 4:3 * h // 4, w // 4:3 * w // 4].reshape(-1, 3)
+    # the panel is the commonest colour in the middle of the picture (parts cover far less than half of it)
+    q = (mid // 12).astype(np.int32)
+    vals, inv, counts = np.unique(q, axis=0, return_inverse=True, return_counts=True)
+    core = np.median(mid[inv.ravel() == counts.argmax()], axis=0)
+    d = np.abs(lab - core) * np.float32([0.45, 1.3, 1.3])
+    mask = (d.max(axis=2) < 16).astype(np.uint8) * 255
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    k = max(9, w // 14) | 1                                    # parts on the board are holes in the panel: close them
+    big = cv2.copyMakeBorder(mask, k, k, k, k, cv2.BORDER_CONSTANT, value=0)
+    big = cv2.morphologyEx(big, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    mask = cv2.morphologyEx(big[k:-k, k:-k], cv2.MORPH_OPEN, np.ones((k, k), np.uint8))
+    cs, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not cs:
+        return None
+    c = max(cs, key=cv2.contourArea)
+    hull = cv2.convexHull(c)
+    area = cv2.contourArea(hull)
+    if area < 0.35 * h * w or cv2.contourArea(c) < 0.8 * area:      # not clearly the whole board: let the user draw it
+        return None
+    quad = None
+    for eps in np.linspace(0.02, 0.12, 21):
+        a = cv2.approxPolyDP(hull, eps * cv2.arcLength(hull, True), True)
+        if len(a) == 4:
+            quad = a.reshape(4, 2).astype(np.float32)
+            break
+        if len(a) < 4:
+            break
+    if quad is None or cv2.contourArea(quad) < 0.8 * area:
+        quad = cv2.boxPoints(cv2.minAreaRect(hull))
+        if area < 0.8 * cv2.contourArea(quad):
+            return None
+    quad = np.clip(quad, 0, [w - 1, h - 1])
+    c0 = quad.mean(axis=0)
+    quad = quad[np.argsort(np.arctan2(quad[:, 1] - c0[1], quad[:, 0] - c0[0]))]
+    quad = np.roll(quad, -int(np.argmin(quad.sum(axis=1))), axis=0)
+    return [[int(round(x / s)), int(round(y / s))] for x, y in quad]
+
+
+def find_added_part(prev: np.ndarray, curr: np.ndarray, min_frac: float = 0.0004, pad: int = 12,
+                    within: np.ndarray | None = None):
     """Box around what changed between two aligned captures (the part just placed), or None."""
     curr = lighting.match_global(curr, prev)
     a = cv2.GaussianBlur(prev, (7, 7), 0).astype(np.int16)
     b = cv2.GaussianBlur(curr, (7, 7), 0).astype(np.int16)
     diff = np.abs(a - b).max(axis=2).astype(np.uint8)
+    if within is not None:                                # changes off the board (hands, bins, bench) aren't parts
+        diff = cv2.bitwise_and(diff, diff, mask=within)
     level, _ = cv2.threshold(diff, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     mask = (diff > max(30, level)).astype(np.uint8) * 255
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
@@ -41,8 +90,12 @@ def find_added_part(prev: np.ndarray, curr: np.ndarray, min_frac: float = 0.0004
 
 
 class LearnSession:
-    def __init__(self, board: Board, repeats: int = 3):
+    def __init__(self, board: Board, repeats: int = 3, by: str = ""):
         self.board = board
+        self.by = by
+        self.notes: list[str] = []                # what calibration found, shown after saving
+        self.outline: list[list[int]] | None = None
+        self.mask: np.ndarray | None = None
         self.repeats = max(1, int(repeats))
         self.step = "empty"
         self.empty: np.ndarray | None = None
@@ -55,11 +108,43 @@ class LearnSession:
         self._aligner: Aligner | None = None
 
     # ---- helpers
-    def _align(self, frame: np.ndarray) -> np.ndarray:
+    def _align(self, frame: np.ndarray) -> np.ndarray | None:
+        """The picture lined up on the empty board, or None (self.message says why) when it can't be."""
         if self._aligner is None:
             return frame
         warped, score, _ = self._aligner.align(frame)
-        return warped if warped is not None and score > 0.2 else frame
+        if warped is not None and score > 0.2:
+            return warped
+        if frame.shape == self.empty.shape and self._marks.usable and self._marks.score(frame) >= 0.4:
+            return frame                                      # fixed camera, board hasn't moved
+        self.message = (f"Couldn't line this picture up with the empty board. {self._aligner.why} Push the board back to "
+                        f"its stops, take your hands away and CAPTURE again.")
+        return None
+
+    def _use_outline(self, pts: list[list[int]] | None) -> None:
+        self.outline = pts
+        h, w = self.empty.shape[:2]
+        self.mask = np.full((h, w), 255, np.uint8)
+        if pts:
+            self.mask[:] = 0
+            cv2.fillConvexPoly(self.mask, np.int32(pts), 255)
+        self._aligner = Aligner(self.empty, mask=self.mask if pts else None)
+        self._marks = Landmarks(self.empty, self.mask)
+
+    def set_outline(self, pts) -> dict:
+        """The 4 corners the user dragged onto the board's edge (None = use the whole picture)."""
+        if self.empty is None:
+            self.message = "Capture the empty board first"
+            return self.state()
+        if pts:
+            pts = [[int(round(float(x))), int(round(float(y)))] for x, y in pts]
+            if len(pts) != 4 or not cv2.isContourConvex(np.int32(pts)) or \
+                    cv2.contourArea(np.int32(pts)) < 0.05 * self.empty.shape[0] * self.empty.shape[1]:
+                self.message = "Drag the four corners onto the four corners of the board"
+                return self.state()
+        self._use_outline(pts or None)
+        self.message = f"Board edge set. Load PART {len(self.components) + 1} onto the board, hands clear, then press CAPTURE"
+        return self.state()
 
     def _suggest(self) -> str:
         """Material the camera thinks the just-placed part is (operator confirms or changes it)."""
@@ -76,7 +161,8 @@ class LearnSession:
         return colour.suggest([float(v) for v in np.median(lab[changed], axis=0)])
 
     def state(self) -> dict:
-        return {"step": self.step, "message": self.message, "proposal": self.proposal,
+        return {"step": self.step, "message": self.message, "proposal": self.proposal, "outline": self.outline,
+                "marks": len(self._marks.pts) if self._aligner else 0,
                 "suggested_material": self._suggest() if self.step == "name" else None,
                 "parts": [{"label": c.label, "part_number": c.part_number, "qty": c.expected_count,
                            "method": c.method, "material": c.material, "alt_materials": c.alt_materials,
@@ -105,39 +191,54 @@ class LearnSession:
     def capture(self, frame: np.ndarray) -> dict:
         if self.step == "empty":
             self.empty = frame
-            self._aligner = Aligner(frame)
-            if len(self._aligner.kp) < 50:
-                self.message = "Not enough detail seen - check camera focus/lighting and capture again"
+            q = lighting.assess(frame)
+            self._use_outline(propose_outline(frame))
+            if not q.ok or len(self._aligner.kp) < 50:
+                self.message = (f"{q.message}. {q.why} {q.do} Then CAPTURE again." if not q.ok else
+                                "Not enough detail seen on the board. Check the picture is sharp and the board has its "
+                                "printing, cut-outs or a label on it, then CAPTURE again.")
                 self.empty = self._aligner = None
                 return self.state()
             self.prev = frame
             self.step = "part"
-            self.message = "Load PART 1 onto the board, hands clear, then press CAPTURE"
+            self.message = ("Check the bronze line follows the edge of the board (drag its corners if not). "
+                            "Then load PART 1, hands clear, and press CAPTURE") if self.outline else \
+                "Load PART 1 onto the board, hands clear, then press CAPTURE"
         elif self.step == "part":
             f = self._align(frame)
-            roi = find_added_part(self.prev, f)
+            if f is None:
+                return self.state()
+            roi = find_added_part(self.prev, f, within=self.mask if self.outline else None)
             self.pending, self.proposal = f, roi
             self.step = "name"
             if roi is None:      # e.g. a part that barely shows against the board: let the operator box it
                 self.message = ("Couldn't find the new part automatically - drag a box around the part area "
-                                "on the picture, then name it")
+                                "on the picture, then name it" +
+                                (". If the bronze board line cuts through the board, press Wrong area and drag its "
+                                 "corners to the real edge" if self.outline else ""))
             else:
                 self.message = ("Check the bronze box covers the whole part area (drag a new one if not), "
                                 "then name the part and SAVE PART")
         elif self.step == "undo":
-            self.prev = self._align(frame)
+            f = self._align(frame)
+            if f is None:
+                return self.state()
+            self.prev = f
             self.step = "part"
             self.message = f"Load PART {len(self.components) + 1} and CAPTURE - or press ALL PARTS LOADED"
         elif self.step == "repeat":
-            self.refs.append(self._align(frame))
+            f = self._align(frame)
+            if f is None:
+                return self.state()
+            self.refs.append(f)
             self._repeat_message()
         return self.state()
 
     def name_part(self, label: str, part_number: str = "", qty: int = 1, material: str = "auto",
                   alt_materials: list[str] | None = None, roi: list[int] | None = None,
                   layout: str = "auto", rows: int = 0, cols: int = 0) -> dict:
-        """layout: single (one part) | loose (qty counted anywhere in the box) | grid (rows x cols, one per cell);
-        auto = single when qty is 1, else loose. roi = the box the operator drew (replaces the proposal)."""
+        """layout: single (one part in its pocket) | loose (qty counted anywhere in the box; qty 1 = one item that can
+        lie anywhere, e.g. a bag or sheet) | grid (rows x cols, one per cell); auto = single when qty is 1, else loose. roi = the box the operator drew (replaces the proposal)."""
         if self.step != "name" or not label.strip():
             self.message = "Enter a part name"
             return self.state()
@@ -164,7 +265,7 @@ class LearnSession:
         elif layout == "single":
             method, qty = "presence", 1
         else:
-            method = "count" if qty > 1 else "presence"
+            method = "count" if qty > 1 or layout == "loose" else "presence"
         self.components.append(Component(
             id=f"c{len(self.components) + 1}", label=label.strip(), part_number=part_number.strip(),
             roi=self.proposal, expected_count=qty, method=method, **grid,
@@ -211,13 +312,16 @@ class LearnSession:
         from .inspector import Inspector
         b = self.board
         b.folder.mkdir(parents=True, exist_ok=True)
-        for n in b.reference_images:
-            (b.folder / n).unlink(missing_ok=True)
-        b.reference_images, b.components = [], list(self.components)
+        b.reference_images, b.components = [], list(self.components)     # old pictures stay on disk (history)
+        b.outline = self.outline
         b.set_empty(self.empty)
         for r in self.refs:
             b.add_reference(r)
-        Inspector(b).calibrate()
-        b.save()
+        insp = Inspector(b)
+        self.notes = insp.calibrate()
+        if not insp.landmarks.usable:
+            self.notes.insert(0, f"  ! Only {len(insp.landmarks.pts)} fixed marks can be seen on this board (20 is good). "
+                                 f"Print its QR label from the Engineer page and stick it on, so a wrong board can't be checked.")
+        b.save(self.by)
         self.step = "saved"
         return b

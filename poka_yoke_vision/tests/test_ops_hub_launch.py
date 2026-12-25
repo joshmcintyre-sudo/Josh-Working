@@ -18,7 +18,8 @@ def rig(tmp_path):
     cam = FileCamera("x")
     cam.frame = demo.kitted(demo.bare_board())
     s = _merge(DEFAULTS, {"boards_dir": str(tmp_path / "boards"), "results_dir": str(tmp_path / "res"),
-                          "fps": 10, "stable_frames": 2, "auto_stop_pass_seconds": 0})
+                          "fps": 10, "stable_frames": 2, "auto_stop_pass_seconds": 0,
+                          "launch_origins": {OPS: "Ops Hub", "https://*.app.netsuite.com": "Production Controls"}})
     st = Station(s, cam)
     yield st, cam, create_app(st).test_client()
     st.cancel()
