@@ -60,6 +60,7 @@ class Shared:
     def __init__(self, station):
         self.st = station
         self.error = ""
+        self.why = "" if self.root is None else "Not tested yet. Look again in a minute."
         self.last_ok: float | None = None
         self.last_backup = ""
         self.moved = {"in": 0, "out": 0}
@@ -107,7 +108,7 @@ class Shared:
             if self.root is None:
                 self.error = ""
                 return {"in": 0, "out": 0}
-            why = self.check()
+            self.why = why = self.check()
             if why:
                 self.error = why
                 return {"in": 0, "out": 0}

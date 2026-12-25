@@ -201,14 +201,14 @@ class Phone:
 
     def admin_routes(self, app: Flask, engineer) -> None:
         """Pairing, on the station's own Setup page."""
-        @app.get("/api/phone/pair.svg")
+        @app.get("/api/phone/pair")
         def pair():
             import segno
             engineer()
             if not self.running:
                 abort(404, "Switch the phone check on first")
-            return Response(segno.make(f"{self.address}/p/{self.token()}", error="m", micro=False).svg_inline(scale=5, border=4),
-                            mimetype="image/svg+xml")
+            url = f"{self.address}/p/{self.token()}"
+            return jsonify({"svg": segno.make(url, error="m", micro=False).svg_inline(scale=5, border=4)})
 
         @app.post("/api/phone/unpair")
         def unpair():
@@ -316,7 +316,7 @@ class Phone:
 
         @app.before_request
         def guard():
-            if re.fullmatch(r"/(p/[\w-]+|static/(style\.css|brand/[\w.-]+))", request.path):
+            if re.fullmatch(r"/(p/[\w-]+|static/(style\.css|app\.js|brand/[\w.-]+))", request.path):
                 return
             ok = hmac.compare_digest(session.get("t", ""), self.token())
             if not ok:

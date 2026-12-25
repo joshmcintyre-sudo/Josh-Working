@@ -72,7 +72,7 @@ def report(st, shared=None, phone=None) -> list[dict]:
                            "a phone, and QC confirmations made more than 12 h later, stay on this station.",
                            "Enter the key below (Ops Hub admin: secret POKAYOKE_INGEST_KEY)."))
     if shared:
-        why = shared.check()
+        why = shared.why if shared.root else shared.check()        # tested in the background: a dead network drive can hang
         out.append(row("Shared boards and backup", True if not why and not shared.error else None if not shared.root else False,
                        f"Last synced {ago(shared.last_ok)}, last backup {shared.last_backup or 'not yet'}" if shared.root
                        else "Not set", why or shared.error, "Set the shared folder below." if not shared.root else ""))

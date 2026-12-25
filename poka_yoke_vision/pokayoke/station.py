@@ -72,7 +72,7 @@ class Station:
         self.results_dir = Path(settings["results_dir"])
         self.results_dir.mkdir(parents=True, exist_ok=True)
         self.camera = camera or self.new_camera()
-        self.mode = "idle"                    # idle | scan | preview | inspect
+        self.mode = "idle"                    # idle | scan | preview | inspect | saving
         self.board_id: str | None = None
         self.inspector: Inspector | None = None
         self.job = {}
@@ -124,9 +124,9 @@ class Station:
         if self.camera.read() is None:
             self.camera.open()
 
-    def _halt(self) -> None:
-        """Back to idle with the loop finished and the camera released."""
-        self.mode = "idle"
+    def _halt(self, mode: str = "idle") -> None:
+        """Loop finished and camera released."""
+        self.mode = mode
         t = self._thread
         if t and t is not threading.current_thread():
             t.join(timeout=5)
@@ -220,8 +220,11 @@ class Station:
             t0 = time.time()
             while self.latest is not None and self.latest.passed and not self.settled and time.time() - t0 < 4:
                 time.sleep(0.05)
-            self._halt()
-            return self._write_result()
+            self._halt("saving")                      # screens keep waiting until the result is on disk
+            try:
+                return self._write_result()
+            finally:
+                self.mode = "idle"
 
     def cancel(self, session_id: str | None = None) -> None:
         """Back to idle without writing a result (operator abort / leaving learn mode)."""

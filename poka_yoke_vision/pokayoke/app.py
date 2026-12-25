@@ -25,7 +25,7 @@ import cv2
 from flask import Flask, Response, abort, jsonify, redirect, render_template, request, send_from_directory, session
 from werkzeug.exceptions import HTTPException
 
-from . import health, reasons, scanner
+from . import archive, health, scanner
 from .board import Component
 from .camera import CameraError, FileCamera, probe
 from .config import DEFAULTS, ROOT, VERSION, SecretStore, check_pin, hash_pin, load_settings, save_local
@@ -61,8 +61,8 @@ def create_app(station: Station, shared: Shared | None = None, phone=None) -> Fl
     pin_fails = {"n": 0, "until": 0.0}
 
     # ---------------- every failure is JSON with a reason a person can act on
-    def err(msg, code=400, **extra):
-        return jsonify({"error": str(msg), **extra}), code
+    def err(msg, status=400, **extra):
+        return jsonify({"error": str(msg), **extra}), status
 
     @app.errorhandler(Exception)
     def oops(e):
@@ -387,7 +387,7 @@ def create_app(station: Station, shared: Shared | None = None, phone=None) -> Fl
 
     @app.get("/results/<path:p>")
     def results(p):
-        if Path(p).suffix.lower() not in (".jpg", ".json"):
+        if Path(p).suffix.lower() not in (".jpg", ".json") and p != "inspections.csv":
             abort(404)
         return send_from_directory(st.results_dir, p)
 
@@ -609,13 +609,11 @@ def create_app(station: Station, shared: Shared | None = None, phone=None) -> Fl
     @app.get("/api/setup/log")
     def setup_log():
         engineer()
-        return Response(health.log_tail(Path(st.s.get("data_dir", ".")) / "logs" / "station.log", 200), mimetype="text/plain")
+        return jsonify({"text": health.log_tail(Path(st.s.get("data_dir", ".")) / "logs" / "station.log", 200)})
 
-    from . import archive
     archive.routes(app, st, engineer, err, body)
     if phone:
         phone.admin_routes(app, engineer)
-    app.view_reason = reasons                              # kept importable for templates / tests
     return app
 
 

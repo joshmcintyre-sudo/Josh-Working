@@ -1,188 +1,253 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Poka-Yoke Teach</title>
-<link rel="stylesheet" href="/static/style.css">
-</head>
+<html lang="en-NZ">
+<head>{% set title = "Boards" %}{% set page = "teach" %}{% include "_head.html" %}</head>
 <body>
-{% with title="Teach / build boards" %}{% include "_header.html" %}{% endwith %}
+{% include "_header.html" %}
 <main class="teach">
-  <section>
-    <div class="row" style="margin-bottom:10px">
+  <section class="col" style="min-width:0">
+    <div class="row">
       <button id="prevBtn">Live preview</button>
-      <button id="capEmpty">1. Capture EMPTY board</button>
-      <button id="capRef">2. Capture GOOD board (reference)</button>
-      <button id="clearRefs">Clear references</button>
-      <button id="testBtn" class="primary">Test current view</button>
+      <button id="capEmpty">Capture empty board</button>
+      <button id="capRef">Capture complete board</button>
+      <button id="testBtn" class="solid">Test this view</button>
+      <button id="clearRefs" class="ghost">Clear pictures</button>
     </div>
-    <div class="canvaswrap"><canvas id="cv" width="1280" height="720"></canvas></div>
-    <p class="hint">Drag on the reference image to draw a box around each part location. Click a box to select it, Delete key removes it.
-      Show: <select id="show"></select></p>
+    <figure><canvas id="cv" width="1280" height="720"></canvas></figure>
+    <div class="row"><label>Picture shown <select id="show"></select></label>
+      <button id="edgeBtn" class="small">Move board edge</button>
+      <span class="hint">Drag to box a part. Click a box to select it. Delete removes it.</span></div>
+    <div id="testOut" class="col"></div>
+    <section class="panel" id="photos">
+      <h3>Past photos</h3>
+      <p class="hint">Look up how a complete board looks, or see how this board's teaching would have judged real photos. Nothing is recorded.
+        Past photos are taken by hand, so a fixed camera board is always taught under its own camera.</p>
+      <div class="row end">
+        <label>Order <input id="aq" placeholder="W274555 or blank for newest" autocomplete="off"></label>
+        <label>Product <select id="akind"><option value="">All kit photos</option><option value="canopy">Canopies</option><option value="lid">Load-Lids</option><option value="gf lid">GearForce lids</option></select></label>
+        <button id="afind">Find in Box archive</button>
+        <label>Or from this PC <input id="afile" type="file" accept="image/*" multiple></label>
+      </div>
+      <div id="amsg" class="hint"></div>
+      <div id="athumbs" class="thumbs"></div>
+      <div class="row"><button id="atry" class="solid" disabled>Try this board on the picked photos</button>
+        <button id="ause" disabled>Start a phone board from the picked photo</button></div>
+      <div id="aresult" class="scroll"></div>
+    </section>
   </section>
   <aside class="panel">
-    <div class="row">
-      <label>Board <select id="board"></select></label>
+    <div class="row end">
+      <label style="flex:3">Board <select id="board"></select></label>
       <button id="newBtn">New board</button>
     </div>
     <div class="row">
       <label>Name <input id="name"></label>
-      <label>Product line <input id="pline" placeholder="e.g. Hilux DC"></label>
+      <label>Product line <input id="pline" placeholder="Canopy, Load-Lid"></label>
     </div>
-    <div class="row">
-      <label><span><input type="checkbox" id="align" checked> Auto-align board</span></label>
-      <label>Min board match <input id="minmatch" type="number" step="0.05" min="0" max="1" style="width:80px"></label>
-    </div>
-    <div class="hint" id="info"></div>
-    <table>
-      <thead><tr><th>Label</th><th>Part #</th><th>Qty</th><th>Method</th><th>Grid</th><th>Material</th><th>Variants</th><th>Thr</th></tr></thead>
+    <label>Barcodes that select this model <input id="codes" placeholder="Separate with commas"></label>
+    <div id="info" class="hint"></div>
+    <div id="notready" class="note" hidden></div>
+    <div class="scroll"><table>
+      <thead><tr><th>Part</th><th>Number</th><th>Qty</th><th>Layout</th><th>Colour</th><th>Also</th></tr></thead>
       <tbody id="rows"></tbody>
-    </table>
-    <button id="saveBtn" class="go">Save &amp; calibrate</button>
-    <div class="hint" id="notes"></div>
-    <pre class="hint" id="testOut" style="white-space:pre-wrap"></pre>
+    </table></div>
+    <details><summary>Fine tuning</summary>
+      <div class="col" style="padding-top:10px">
+        <label class="check"><input type="checkbox" id="align"> Follow the board if it is not in exactly the same spot</label>
+        <label>Marks that must match for "right board" (0.5 is normal) <input id="minmatch" type="number" step="0.05" min="0.1" max="0.95"></label>
+        <label id="thrLabel">Selected part: how much it must look like the taught part (0.5 is normal) <input id="thr" type="number" step="0.05" min="0.1" max="0.95" disabled></label>
+      </div></details>
+    <div class="row"><button id="saveBtn" class="cta">Save board</button><a class="btn" id="labelBtn" href="#">Print board label</a></div>
+    <div class="hint" id="notes" style="white-space:pre-line"></div>
   </aside>
 </main>
+<script src="/static/app.js?v={{ version }}"></script>
 <script>
-const $ = id => document.getElementById(id);
-const cv = $("cv"), ctx = cv.getContext("2d");
-let board = null, img = new Image(), sel = -1, drag = null, previewOn = false, liveTimer = null;
-
-async function api(path, body, method) {
-  const opts = method || body !== undefined ? {method: method || "POST", headers: {"Content-Type": "application/json"},
-    body: body === undefined ? undefined : JSON.stringify(body)} : {};
-  const r = await fetch(path, opts); const j = await r.json();
-  if (!r.ok) throw new Error(j.error || r.statusText); return j;
-}
-const say = m => $("notes").textContent = m;
+const cv = $("cv"), g = cv.getContext("2d");
+let board = null, img = null, sel = -1, drag = null, stopPrev = null, edge = false, corner = -1, dirty = false;
+const say = m => { $("notes").textContent = m; };
+const boards = path => "/api/boards/" + encodeURIComponent(board.board_id) + path;
+function needBoard() { if (board) return true; fail("Pick a board or press New board first."); return false; }
 
 async function loadList(pick) {
   const list = await api("/api/boards");
-  $("board").innerHTML = list.map(b => `<option value="${b.board_id}">${b.board_id} - ${b.name}</option>`).join("");
+  $("board").innerHTML = list.map(b => `<option value="${esc(b.board_id)}">${esc(b.board_id)}${b.name !== b.board_id ? " - " + esc(b.name) : ""}${b.why ? " (not ready)" : ""}</option>`).join("") || "<option value=''>No boards yet</option>";
   if (pick) $("board").value = pick;
-  if ($("board").value) await loadBoard($("board").value);
+  if ($("board").value) await loadBoard($("board").value); else blank("No boards yet. Use Learn mode on the Check screen, or press New board.");
 }
-
 async function loadBoard(id) {
-  board = await api("/api/boards/" + id);
-  $("name").value = board.name; $("pline").value = board.product_line;
+  board = await api("/api/boards/" + encodeURIComponent(id)); dirty = false; edge = false;
+  $("name").value = board.name; $("pline").value = board.product_line; $("codes").value = (board.barcodes || []).join(", ");
   $("align").checked = board.align; $("minmatch").value = board.min_match_score;
-  $("info").textContent = `${board.reference_images.length} reference image(s), empty board: ${board.empty_image ? "yes" : "NO (needed for counting)"}`;
-  const imgs = [...board.reference_images, ...(board.empty_image ? [board.empty_image] : [])];
-  $("show").innerHTML = imgs.map(n => `<option>${n}</option>`).join("");
-  sel = -1; showImage(imgs[0]); rows();
+  $("info").textContent = `${board.reference_images.length} picture${board.reference_images.length === 1 ? "" : "s"} of the complete board, ${board.empty_image ? "1" : "no"} picture of the empty board. ` +
+    `Version ${board.version}, saved ${when(board.updated_at)}${board.updated_by ? " by " + board.updated_by : ""}.`;
+  $("notready").hidden = !board.why; $("notready").textContent = board.why || "";
+  $("labelBtn").href = "/label/" + encodeURIComponent(board.board_id);
+  const imgs = [...board.reference_images.map((n, i) => [n, "Complete board " + (i + 1)]), ...(board.empty_image ? [[board.empty_image, "Empty board"]] : [])];
+  $("show").innerHTML = imgs.map(n => `<option value="${esc(n[0])}">${esc(n[1])}</option>`).join("");
+  sel = -1; showImage(imgs[0] && imgs[0][0]); rows();
 }
-
+function blank(t) { img = null; cv.width = 1280; cv.height = 720; g.fillStyle = "#000"; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = "#CCCCCC"; g.font = "26px sans-serif"; g.fillText(t, 40, 70); }
 function showImage(name) {
-  if (!name) { ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cv.width, cv.height);
-    ctx.fillStyle = "#888"; ctx.font = "28px sans-serif"; ctx.fillText("Capture a GOOD board reference to start", 40, 60); return; }
-  img = new Image(); img.onload = () => { cv.width = img.width; cv.height = img.height; draw(); };
-  img.src = `/api/boards/${board.board_id}/image/${name}?${Date.now()}`;
+  if (!name) return blank("Put the empty board under the camera and press Capture empty board");
+  const im = new Image(); im.onload = () => { img = im; cv.width = im.width; cv.height = im.height; draw(); }; im.onerror = () => blank("That picture is missing from the board's folder");
+  im.src = boards("/image/" + encodeURIComponent(name));
 }
-
 function draw() {
-  ctx.drawImage(img, 0, 0);
-  (board?.components || []).forEach((c, i) => {
-    const [x, y, w, h] = c.roi;
-    ctx.lineWidth = 3; ctx.strokeStyle = i === sel ? "#876044" : "#FFFFFF"; ctx.strokeRect(x, y, w, h);
+  if (!img || stopPrev) return;
+  g.drawImage(img, 0, 0);
+  const k = cv.width / 1280;
+  if (board.outline) drawCorners(g, board.outline, edge);
+  board.components.forEach((c, i) => {
+    const [x, y, w, h] = c.roi, on = i === sel;
+    g.lineWidth = (on ? 5 : 3) * k; g.strokeStyle = "#FFFFFF"; g.setLineDash(on ? [12 * k, 7 * k] : []); g.strokeRect(x, y, w, h); g.setLineDash([]);
     if (c.method === "grid" && c.grid_rows && c.grid_cols) {
-      ctx.lineWidth = 1;
-      for (let r = 1; r < c.grid_rows; r++) { ctx.beginPath(); ctx.moveTo(x, y + h * r / c.grid_rows); ctx.lineTo(x + w, y + h * r / c.grid_rows); ctx.stroke(); }
-      for (let k = 1; k < c.grid_cols; k++) { ctx.beginPath(); ctx.moveTo(x + w * k / c.grid_cols, y); ctx.lineTo(x + w * k / c.grid_cols, y + h); ctx.stroke(); }
+      g.lineWidth = k;
+      for (let r = 1; r < c.grid_rows; r++) { g.beginPath(); g.moveTo(x, y + h * r / c.grid_rows); g.lineTo(x + w, y + h * r / c.grid_rows); g.stroke(); }
+      for (let q = 1; q < c.grid_cols; q++) { g.beginPath(); g.moveTo(x + w * q / c.grid_cols, y); g.lineTo(x + w * q / c.grid_cols, y + h); g.stroke(); }
     }
-    const t = `${c.label} x${c.expected_count}`, ty = y - 6 < 14 ? y + 18 : y - 6;
-    ctx.font = "bold 16px sans-serif"; ctx.fillStyle = "rgba(0,0,0,.75)";
-    ctx.fillRect(x, ty - 16, ctx.measureText(t).width + 8, 21);
-    ctx.fillStyle = ctx.strokeStyle; ctx.fillText(t, x + 4, ty);
+    const t = `${c.expected_count} x ${c.label}`, s = 17 * k, ty = y - 6 * k < s ? y + s + 4 * k : y - 6 * k;
+    g.font = `${s}px sans-serif`; g.fillStyle = on ? "#FFFFFF" : "rgba(0,0,0,.8)"; g.fillRect(x, ty - s, g.measureText(t).width + 8 * k, s + 5 * k);
+    g.fillStyle = on ? "#000000" : "#FFFFFF"; g.fillText(t, x + 4 * k, ty);
   });
-  if (drag?.w) { ctx.strokeStyle = "#876044"; ctx.setLineDash([6, 4]); ctx.strokeRect(drag.x, drag.y, drag.w, drag.h); ctx.setLineDash([]); }
+  if (drag?.w) { g.strokeStyle = "#876044"; g.lineWidth = 4 * k; g.strokeRect(drag.x, drag.y, drag.w, drag.h); }
 }
 
+const LAYOUT = {presence: "One, same spot", count: "Loose, counted", grid: "Grid"};
+const opts = (list, v) => Object.entries(list).map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${t}</option>`).join("");
+const MAT = {auto: "Not sure", steel: "Steel", black: "Black", white: "White", bag: "Bag", colour: "Coloured"};
 function rows() {
   $("rows").innerHTML = board.components.map((c, i) => `<tr class="${i === sel ? "sel" : ""}" data-i="${i}">
-    <td><input data-k="label" value="${c.label}"></td><td><input data-k="part_number" value="${c.part_number || ""}"></td>
-    <td><input data-k="expected_count" type="number" min="1" value="${c.expected_count}" style="width:52px"></td>
-    <td><select data-k="method"><option ${c.method === "presence" ? "selected" : ""}>presence</option><option ${c.method === "count" ? "selected" : ""}>count</option><option ${c.method === "grid" ? "selected" : ""}>grid</option></select></td>
-    <td><input data-k="grid" value="${c.method === "grid" ? c.grid_rows + "x" + c.grid_cols : ""}" placeholder="4x6" style="width:46px"></td>
-    <td><select data-k="material">${["auto", "steel", "black", "white", "bag", "colour"].map(m => `<option ${(c.material || "auto") === m ? "selected" : ""}>${m}</option>`).join("")}</select></td>
-    <td><input data-k="alt_materials" value="${(c.alt_materials || []).join(",")}" placeholder="e.g. white" style="width:64px"></td>
-    <td><input data-k="threshold" type="number" step="0.05" value="${c.threshold}" style="width:58px"></td></tr>`).join("");
-  $("rows").querySelectorAll("input,select").forEach(el => el.onchange = e => {
-    const i = +e.target.closest("tr").dataset.i, k = e.target.dataset.k;
-    board.components[i][k] = ["expected_count"].includes(k) ? parseInt(e.target.value) : k === "threshold" ? parseFloat(e.target.value)
-      : k === "alt_materials" ? e.target.value.split(",").map(x => x.trim().toLowerCase()).filter(Boolean) : e.target.value;
-    if (k === "grid") {                       // "4x6" -> 4 rows x 6 columns
-      const m = e.target.value.match(/(\d+)\s*[x*]\s*(\d+)/i);
-      Object.assign(board.components[i], m ? {grid_rows: +m[1], grid_cols: +m[2], method: "grid"} : {grid_rows: 0, grid_cols: 0});
-      delete board.components[i].grid; rows();
-    }
-    draw();
-  });
-  $("rows").querySelectorAll("tr").forEach(tr => tr.onclick = () => { sel = +tr.dataset.i; draw(); highlight(); });
+    <td style="min-width:130px"><input data-k="label" aria-label="Part name" value="${esc(c.label)}"></td><td style="min-width:90px"><input data-k="part_number" aria-label="Part number" value="${esc(c.part_number || "")}"></td>
+    <td>${c.method === "grid" ? `<input data-k="grid" aria-label="Rows x columns" value="${c.grid_rows}x${c.grid_cols}" style="width:58px">` : `<input data-k="expected_count" aria-label="Quantity" type="number" min="1" value="${c.expected_count}" style="width:58px">`}</td>
+    <td><select data-k="method" aria-label="Layout">${opts(LAYOUT, c.method)}</select></td><td><select data-k="material" aria-label="Colour">${opts(MAT, c.material || "auto")}</select></td>
+    <td><select data-k="alt_materials" aria-label="Also comes in">${opts({"": "-", white: "White", black: "Black", steel: "Steel"}, (c.alt_materials || [])[0] || "")}</select></td></tr>`).join("") ||
+    `<tr><td colspan="6">No parts yet. Drag a box around each part on the picture.</td></tr>`;
 }
-const highlight = () => $("rows").querySelectorAll("tr").forEach(tr => tr.classList.toggle("sel", +tr.dataset.i === sel));
-
-function pt(e) { const r = cv.getBoundingClientRect(); return {x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height}; }
-cv.onmousedown = e => { if (!board || previewOn) return; const p = pt(e); drag = {x0: p.x, y0: p.y}; };
-cv.onmousemove = e => { if (!drag) return; const p = pt(e);
-  Object.assign(drag, {x: Math.min(p.x, drag.x0), y: Math.min(p.y, drag.y0), w: Math.abs(p.x - drag.x0), h: Math.abs(p.y - drag.y0)}); draw(); };
-cv.onmouseup = e => {
-  const d = drag; drag = null; if (!d) return;
-  if (!d.w || d.w < 8 || d.h < 8) {           // click: select box
-    const p = pt(e); sel = board.components.findIndex(c => p.x >= c.roi[0] && p.x <= c.roi[0] + c.roi[2] && p.y >= c.roi[1] && p.y <= c.roi[1] + c.roi[3]);
-    draw(); highlight(); return;
-  }
-  const label = prompt("Part label shown to operator (e.g. M8 flange bolt, Door seal, Loom bag LH):");
-  if (!label) { draw(); return; }
-  const n = board.components.length + 1;
-  board.components.push({id: "c" + Date.now().toString(36), label, part_number: "", roi: [d.x, d.y, d.w, d.h].map(Math.round),
-    expected_count: 1, method: "presence", material: "auto", threshold: 0.5, unit_area: 0, fg_level: 25});
-  sel = n - 1; rows(); draw();
-};
-document.addEventListener("keydown", e => {
-  if (e.key === "Delete" && sel >= 0 && e.target.tagName !== "INPUT") { board.components.splice(sel, 1); sel = -1; rows(); draw(); }
+$("rows").addEventListener("change", e => {
+  const tr = e.target.closest("tr[data-i]"); if (!tr) return;
+  const c = board.components[+tr.dataset.i], k = e.target.dataset.k, v = e.target.value; dirty = true;
+  if (k === "expected_count") { c.expected_count = Math.max(1, parseInt(v) || 1); if (c.expected_count > 1 && c.method === "presence") { c.method = "count"; rows(); } }
+  else if (k === "alt_materials") c.alt_materials = v ? [v] : [];
+  else if (k === "grid") { const m = v.match(/(\d+)\s*[x*]\s*(\d+)/i); if (m) { c.grid_rows = +m[1]; c.grid_cols = +m[2]; c.expected_count = m[1] * m[2]; } else { fail("Write the grid as rows x columns, e.g. 4x6."); rows(); } }
+  else if (k === "method") { c.method = v; if (v === "grid" && !c.grid_rows) { c.grid_rows = 1; c.grid_cols = c.expected_count; } if (v === "presence") c.expected_count = 1; rows(); }
+  else c[k] = v;
+  draw();
 });
+$("rows").addEventListener("focusin", e => { const tr = e.target.closest("tr[data-i]"); if (tr) pick(+tr.dataset.i); });
+function pick(i) { sel = i; $("rows").querySelectorAll("tr[data-i]").forEach(tr => tr.classList.toggle("sel", +tr.dataset.i === sel)); $("thr").disabled = sel < 0; $("thr").value = sel < 0 ? "" : board.components[sel].threshold; draw(); }
+$("thr").onchange = () => { if (sel >= 0) { board.components[sel].threshold = parseFloat($("thr").value) || 0.5; dirty = true; } };
+["name", "pline", "codes", "align", "minmatch"].forEach(id => $(id).addEventListener("change", () => { dirty = true; }));
 
-$("board").onchange = () => loadBoard($("board").value);
+cv.onpointerdown = e => { if (!board || !img || stopPrev) return; const p = canvasPoint(cv, e); cv.setPointerCapture(e.pointerId);
+  if (edge) { corner = nearCorner(cv, board.outline, p); return; } drag = {x0: p[0], y0: p[1]}; };
+cv.onpointermove = e => { const p = canvasPoint(cv, e);
+  if (corner >= 0) { board.outline[corner] = [Math.round(Math.max(0, Math.min(cv.width - 1, p[0]))), Math.round(Math.max(0, Math.min(cv.height - 1, p[1])))]; dirty = true; return draw(); }
+  if (!drag) return; Object.assign(drag, {x: Math.min(p[0], drag.x0), y: Math.min(p[1], drag.y0), w: Math.abs(p[0] - drag.x0), h: Math.abs(p[1] - drag.y0)}); draw(); };
+cv.onpointerup = async e => {
+  corner = -1; const d = drag; drag = null; if (!d) return;
+  const p = canvasPoint(cv, e);
+  if (!d.w || d.w < 12 || d.h < 12) return pick(board.components.findIndex(c => p[0] >= c.roi[0] && p[0] <= c.roi[0] + c.roi[2] && p[1] >= c.roi[1] && p[1] <= c.roi[1] + c.roi[3]));
+  const v = await ask({title: "New part", ok: "Add part", fields: [{id: "label", label: "Part name the operator will see", placeholder: "M8 flange bolt", required: true},
+    {id: "part_number", label: "Part number (optional)"}, {id: "qty", label: "Quantity in this box", type: "number", value: "1", required: true}]});
+  if (!v) return draw();
+  const n = Math.max(1, parseInt(v.qty) || 1); dirty = true;
+  board.components.push({id: "c" + Date.now().toString(36), label: v.label.trim(), part_number: v.part_number.trim(), roi: [d.x, d.y, d.w, d.h].map(Math.round),
+    expected_count: n, method: n > 1 ? "count" : "presence", material: "auto", alt_materials: [], threshold: 0.5});
+  rows(); pick(board.components.length - 1);
+};
+document.addEventListener("keydown", e => { if (e.key === "Delete" && sel >= 0 && !/INPUT|SELECT/.test(e.target.tagName) && !document.querySelector("dialog")) { board.components.splice(sel, 1); dirty = true; pick(-1); rows(); draw(); } });
+$("edgeBtn").onclick = () => { if (!needBoard() || !img) return; const w = cv.width, h = cv.height;
+  board.outline = board.outline || [[w * .1, h * .1], [w * .9, h * .1], [w * .9, h * .9], [w * .1, h * .9]].map(p => p.map(Math.round));
+  edge = !edge; dirty = true; $("edgeBtn").textContent = edge ? "Done moving edge" : "Move board edge"; draw(); };
+
+$("board").onchange = async () => { const to = $("board").value; if (dirty && board && !await sure("Leave without saving?", `The changes to ${board.board_id} haven't been saved.`, "Leave")) { $("board").value = board.board_id; return; } loadBoard(to).catch(fail); };
+window.addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
 $("show").onchange = () => showImage($("show").value);
 $("newBtn").onclick = async () => {
-  const id = prompt("Board ID (as printed on the board label, e.g. PY-HILUX-DC-001):"); if (!id) return;
-  const r = await api("/api/boards", {board_id: id, name: prompt("Description:") || id, product_line: prompt("Product line:") || ""});
-  await loadList(r.board_id);
+  const v = await ask({title: "New board", ok: "Create", fields: [{id: "board_id", label: "Model or board code", placeholder: "LLX-THC4-B", required: true}, {id: "name", label: "Name"}, {id: "product_line", label: "Product line"}]});
+  if (v) try { await loadList((await api("/api/boards", v)).board_id); } catch (e) { fail(e); }
 };
 $("saveBtn").onclick = async () => {
+  if (!needBoard()) return;
   try {
-    const r = await api("/api/boards/" + board.board_id, {name: $("name").value, product_line: $("pline").value,
-      align: $("align").checked, min_match_score: parseFloat($("minmatch").value), components: board.components}, "PUT");
-    say("Saved. " + (r.notes || []).join(" | ")); await loadBoard(board.board_id);
-  } catch (e) { say("Error: " + e.message); }
+    const r = await api(boards(""), {name: $("name").value, product_line: $("pline").value, barcodes: $("codes").value.split(","), align: $("align").checked,
+      min_match_score: parseFloat($("minmatch").value) || 0.5, outline: board.outline, components: board.components}, "PUT");
+    await loadList(board.board_id); say(`Saved as version ${r.version}.\n` + (r.notes || []).map(n => n.trim()).join("\n")); toast("Board saved.", true);
+  } catch (e) { fail(e); }
 };
 async function capture(kind) {
-  try { await setPreview(false); const r = await api(`/api/boards/${board.board_id}/capture/${kind}`, {}); say("Captured " + r.saved);
-    await loadBoard(board.board_id); } catch (e) { say("Error: " + e.message); }
+  if (!needBoard()) return;
+  if (dirty) return fail("Save the board first, so the changes aren't lost.");
+  try { await setPreview(false); await api(boards("/capture/" + kind), {}); await loadList(board.board_id); say(kind === "empty" ? "Empty board captured." : "Complete board captured."); } catch (e) { fail(e); }
 }
 $("capEmpty").onclick = () => capture("empty");
 $("capRef").onclick = () => capture("ref");
-$("clearRefs").onclick = async () => { if (confirm("Delete all reference images for this board?")) {
-  await api(`/api/boards/${board.board_id}/refs`, undefined, "DELETE"); loadBoard(board.board_id); } };
-
+$("clearRefs").onclick = async () => { if (needBoard() && await sure("Clear the pictures of the complete board?", "The board can't be checked until a new one is captured. The old pictures stay in the board's folder.", "Clear"))
+  try { await api(boards("/refs"), undefined, "DELETE"); await loadList(board.board_id); } catch (e) { fail(e); } };
 async function setPreview(on) {
-  if (on === previewOn) return; await api("/api/preview", {on}); previewOn = on;
-  $("prevBtn").textContent = on ? "Stop preview" : "Live preview";
-  clearInterval(liveTimer);
-  if (on) liveTimer = setInterval(() => { const im = new Image(); im.onload = () => { cv.width = im.width; cv.height = im.height; ctx.drawImage(im, 0, 0); };
-    im.src = "/api/frame.jpg?" + Date.now(); }, 500);
-  else showImage($("show").value);
+  if (on === !!stopPrev) return; await api("/api/preview", {on});
+  $("prevBtn").textContent = on ? "Stop preview" : "Live preview"; stopPrev?.(); stopPrev = null;
+  if (on) { const im = new Image(); im.onload = () => { if (stopPrev) { cv.width = im.width; cv.height = im.height; g.drawImage(im, 0, 0); } }; stopPrev = livePicture(im); } else draw();
 }
-$("prevBtn").onclick = () => setPreview(!previewOn).catch(e => say("Error: " + e.message));
+$("prevBtn").onclick = () => setPreview(!stopPrev).then(() => { if (!stopPrev) showImage($("show").value); }).catch(fail);
 $("testBtn").onclick = async () => {
-  try { await setPreview(false); const r = await api(`/api/boards/${board.board_id}/test`, {});
-    $("testOut").textContent = `${r.message}  (board match ${r.match_score})\n` + r.components.map(c => `${c.status.padEnd(7)} ${c.found}/${c.expected}  score ${c.score}  ${c.label}`).join("\n");
-    const im = new Image(); im.onload = () => { cv.width = im.width; cv.height = im.height; ctx.drawImage(im, 0, 0); }; im.src = "/api/frame.jpg?" + Date.now();
-  } catch (e) { say("Error: " + e.message); }
+  if (!needBoard()) return;
+  if (dirty) return fail("Save the board first: the test uses the saved version.");
+  try { await setPreview(false); $("testBtn").disabled = true; const r = await api(boards("/test"), {});
+    $("testOut").innerHTML = `<div class="banner ${r.passed ? "pass" : r.lighting_ok ? "fail" : "warn"}" style="font-size:28px">${esc(r.message)}</div><ul class="why" style="width:100%">${whyList(r.reasons)}</ul>` +
+      `<p class="hint">${Math.round(r.match_score * 100)}% of the board's marks matched. ${r.components.map(c => `${esc(c.label)} ${c.found}/${c.expected}`).join(", ")}</p>` + (r.warnings || []).map(w => `<div class="note">${esc(w)}</div>`).join("");
+    const im = new Image(); im.onload = () => { cv.width = im.width; cv.height = im.height; g.drawImage(im, 0, 0); }; im.src = "/api/frame.jpg?" + Date.now();
+  } catch (e) { fail(e); } finally { $("testBtn").disabled = false; }
 };
-loadList();
+
+/* ---------- past photos ---------- */
+let shots = [];                                            // {name, path?} from Box, or {name, file} from this PC
+function shotRows() {
+  $("athumbs").innerHTML = shots.map((s, i) => `<button data-i="${i}" class="${s.on ? "on" : ""}" title="${esc(s.name)}"><img loading="lazy" alt="" src="${s.file ? s.url : "/api/archive/photo?w=320&p=" + encodeURIComponent(s.path)}"><span>${esc(s.order || "")} ${esc(s.name)}</span></button>`).join("");
+  const n = shots.filter(s => s.on).length; $("atry").disabled = !n; $("ause").disabled = n !== 1;
+}
+$("athumbs").onclick = e => { const b = e.target.closest("[data-i]"); if (b) { const s = shots[+b.dataset.i]; s.on = !s.on; shotRows(); } };
+$("afind").onclick = async () => {
+  $("amsg").textContent = "Looking in the archive...";
+  try { const r = await api("/api/archive?" + new URLSearchParams({q: $("aq").value, kind: $("akind").value})); shots = r.photos.map(p => ({...p, name: p.step})); $("amsg").textContent = r.why || `${shots.length} photos. Click the ones to use.`; shotRows(); }
+  catch (e) { $("amsg").textContent = e.message; }
+};
+onEnter("aq", () => $("afind").click());
+$("afile").onchange = () => { shots = [...$("afile").files].map(f => ({name: f.name, file: f, url: URL.createObjectURL(f), on: true})); $("amsg").textContent = `${shots.length} photos from this PC`; shotRows(); };
+function shotForm(list) { const f = new FormData(); list.forEach(s => s.file ? f.append("photo", s.file, s.name) : f.append("path", s.path)); return f; }
+$("atry").onclick = async () => {
+  if (!needBoard()) return; const picked = shots.filter(s => s.on);
+  $("amsg").textContent = `Checking ${picked.length} photo(s)...`; $("atry").disabled = true;
+  try { const r = await api(boards("/try"), shotForm(picked)); $("amsg").textContent = `${r.passed} of ${r.checked} would pass.`;
+    $("aresult").innerHTML = `<table><thead><tr><th>Photo</th><th>Result</th><th>Why</th></tr></thead><tbody>${r.rows.map(x => `<tr><td><a target="_blank" href="/api/archive/tried?p=${encodeURIComponent(x.photo)}">${esc(x.photo)}</a></td>
+      <td><span class="pill ${x.passed ? "ok" : "bad"}">${x.passed ? "Pass" : "Fail"}</span></td><td>${x.reasons.map(y => `<div>${esc(y.what)}</div><div class="hint">${esc(y.why)}</div>`).join("") || esc(x.message)}</td></tr>`).join("")}</tbody></table>`; }
+  catch (e) { $("amsg").textContent = ""; fail(e); } finally { shotRows(); }
+};
+/* flatten one freehand photo by its 4 corners and use it as this board's picture (for the phone check) */
+$("ause").onclick = async () => {
+  if (!needBoard()) return; const s = shots.find(x => x.on);
+  const im = new Image(); im.src = s.file ? s.url : "/api/archive/photo?w=2400&p=" + encodeURIComponent(s.path); await im.decode().catch(() => fail("That photo can't be opened."));
+  if (!im.width) return;
+  const d = document.createElement("dialog"); d.style.width = "min(1100px, 96vw)";
+  d.innerHTML = `<div class="col"><h3>Drag the corners onto the board's four corners</h3><p class="hint">For boards checked with a phone. A fixed camera board is taught under its own camera.</p><canvas style="max-height:66vh;max-width:100%;margin:auto"></canvas>
+    <div class="row"><button class="ghost" value="no">Cancel</button><button value="empty">Use as empty board</button><button class="solid" value="ref">Use as complete board</button></div></div>`;
+  document.body.append(d); const c = d.querySelector("canvas"), q = c.getContext("2d"); c.width = im.width; c.height = im.height;
+  const w = im.width, h = im.height, pts = [[w * .15, h * .15], [w * .85, h * .15], [w * .85, h * .85], [w * .15, h * .85]]; let at = -1;
+  const paint = () => { q.drawImage(im, 0, 0); drawCorners(q, pts, true); }; paint();
+  c.onpointerdown = e => { at = nearCorner(c, pts, canvasPoint(c, e)); c.setPointerCapture(e.pointerId); };
+  c.onpointermove = e => { if (at >= 0) { const p = canvasPoint(c, e); pts[at] = [Math.max(0, Math.min(w - 1, p[0])), Math.max(0, Math.min(h - 1, p[1]))]; paint(); } };
+  c.onpointerup = () => { at = -1; };
+  d.querySelectorAll("button").forEach(b => b.onclick = async () => {
+    if (b.value !== "no") try {
+      const f = new FormData(); f.append("photo", await new Promise(ok => { const x = document.createElement("canvas"); x.width = w; x.height = h; x.getContext("2d").drawImage(im, 0, 0); x.toBlob(ok, "image/jpeg", .93); }), "photo.jpg");
+      f.append("kind", b.value); f.append("corners", pts.map(p => p.join(",")).join(";"));
+      await api(boards("/from-photo"), f); await loadList(board.board_id); toast("Photo squared up and added. Now drag a box around each part and save.", true);
+    } catch (e) { return fail(e); }
+    d.close(); d.remove();
+  });
+  d.showModal();
+};
+loadList(new URLSearchParams(location.search).get("board")).catch(fail);
 </script>
 </body>
 </html>

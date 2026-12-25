@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>{% set title = "Setup" %}{% set page = "setup" %}{% include "_head.html" %}</head>
+<body>
+{% include "_header.html" %}
+<main class="wrap">
+  <div class="note" id="first" {% if not first %}hidden{% endif %}>
+    <div class="prompt">New station. Name it, pick the camera, then press Start checking.</div>
+    <div>The other settings can wait: checks work without them, and this page says what is still missing.</div>
+  </div>
+  <div class="cols">
+    <section class="panel">
+      <h3>1. Station name</h3>
+      <label>Every station needs its own name. It goes on every result.
+        <input id="station_name" placeholder="CANOPY-1" maxlength="40"></label>
+      <div class="row"><button class="cta" id="saveName">Save name</button></div>
+    </section>
+    <section class="panel">
+      <h3>2. Camera</h3>
+      <p class="hint">Plug the webcam into the PC itself, not a hub. Mount it square above the board and fix it so it can't move.</p>
+      <div class="row"><button id="findCams" class="solid">Find cameras</button><button id="liveBtn">Show picture</button><button id="focusBtn">Lock focus</button><button id="autoBtn" class="ghost">Autofocus</button></div>
+      <div id="cams" class="cams"></div>
+      <img id="live" alt="Live camera picture" hidden style="width:100%;border:1px solid var(--line)">
+      <div id="camMsg" class="hint"></div>
+    </section>
+  </div>
+  <section class="panel">
+    <div class="row"><h3 style="border:0;padding:0;flex:1">Health</h3><button id="again" class="small">Test again</button><a class="btn small" id="go" href="/">Start checking</a></div>
+    <div class="scroll"><table><thead><tr><th>Item</th><th>State</th><th>What</th><th>Why</th><th>What to do</th></tr></thead><tbody id="health"></tbody></table></div>
+  </section>
+  <div class="cols">
+    <section class="panel">
+      <h3>3. Ops Hub</h3>
+      <p class="hint">Checks launched from Ops Hub work without a key. The key also lets this station send checks started here, from Production Controls or from a phone. It is encrypted on this PC and never shown again.</p>
+      <label><span id="keyState"></span><input id="key" type="password" autocomplete="new-password" placeholder="Paste the ingest key"></label>
+      <div class="row"><button id="saveKey">Save key</button><button id="testKey">Test connection</button></div>
+      <div id="keyMsg"></div>
+    </section>
+    <section class="panel">
+      <h3>4. More than one station</h3>
+      <p class="hint">Point every station at the same network or Box Drive folder. Teach a board once and all stations get it. Each station also backs itself up there every day.</p>
+      <label>Shared folder <input id="shared_dir" placeholder="C:\Users\you\Box\Poka-Yoke"></label>
+      <div class="row"><button id="saveShared">Save folder</button></div>
+    </section>
+    <section class="panel">
+      <h3>5. Engineer PIN</h3>
+      <p class="hint">Without a PIN anyone at this screen can change a board or these settings. Operators never need it to run checks.</p>
+      <label><span id="pinState"></span><input id="pin" type="password" autocomplete="new-password" placeholder="4 or more characters"></label>
+      <div class="row"><button id="savePin">Set PIN</button><button id="noPin" class="ghost">Remove PIN</button></div>
+    </section>
+    <section class="panel">
+      <h3>6. Past photos</h3>
+      <p class="hint">The Box Drive folder where Ops Hub files the QC photos. Used on the Engineer page to look up past boards and try a board against them.</p>
+      <label>QC Completions folder <input id="archive_dir" placeholder="C:\Users\you\Box\Operations\Quality Management\5. QC Data\Ops Hub QC Data\QC Completions"></label>
+      <div class="row"><button id="saveArchive">Save folder</button></div>
+    </section>
+    <section class="panel">
+      <h3>7. Check with a phone</h3>
+      <p class="hint">The phone takes the picture, this PC does the check. Both must be on the same network. Off by default.</p>
+      <label class="check"><input type="checkbox" id="phone"> Allow paired phones to check boards</label>
+      <div id="phoneBox" hidden class="col"><div id="pair" style="background:#fff;width:max-content"></div>
+        <p>Scan this with the phone's camera. The first time, the phone says the connection isn't private because this PC signs its own certificate: choose Advanced, then continue.</p>
+        <p class="hint" id="phoneAddr"></p><div class="row"><button id="showPair" class="solid small">Show pairing code</button><button id="unpair" class="small">Unpair every phone</button></div></div>
+      <div id="phoneMsg"></div>
+    </section>
+    <section class="panel">
+      <h3>Records</h3>
+      <p class="hint" id="dataDir"></p>
+      <div class="row"><button id="showAudit" class="small">Who changed what</button><button id="showLog" class="small">Program log</button></div>
+      <pre id="logText" hidden style="max-height:300px;overflow:auto;white-space:pre-wrap;margin:0"></pre>
+    </section>
+  </div>
+</main>
+<script src="/static/app.js?v={{ version }}"></script>
+<script>
+let S = {}, stopCam = null;
+const STATE = c => c.ok === true ? '<span class="pill ok">OK</span>' : c.ok === false ? '<span class="pill bad">Fix</span>' : '<span class="pill">Optional</span>';
+async function loadHealth() {
+  try { const h = await api("/api/health");
+    $("health").innerHTML = h.checks.map(c => `<tr><td><b>${esc(c.name)}</b></td><td>${STATE(c)}</td><td>${esc(c.what)}</td><td>${esc(c.why)}</td><td>${esc(c.do)}</td></tr>`).join(""); headerHealth(); } catch (e) { fail(e); }
+}
+async function loadSetup() {
+  S = await api("/api/setup");
+  for (const k of ["station_name", "shared_dir", "archive_dir"]) $(k).value = S[k] || "";
+  $("keyState").textContent = S.has_key ? "A key is saved. Paste a new one to replace it." : "No key saved";
+  $("pinState").textContent = S.has_pin ? "A PIN is set. Type a new one to change it." : "No PIN set"; $("noPin").hidden = !S.has_pin;
+  $("dataDir").textContent = `Boards, results and settings are kept in ${S.data_dir}`;
+  $("focusBtn").textContent = S.focus === null ? "Lock focus" : "Lock focus again"; $("autoBtn").hidden = S.focus === null;
+  $("phone").checked = S.phone.enabled; $("phoneBox").hidden = !S.phone.running;
+  $("phoneMsg").innerHTML = S.phone.enabled && S.phone.error ? `<div class="note">${esc(S.phone.error)}</div>` : "";
+  $("phoneAddr").textContent = S.phone.address ? `If the phone can't open it: allow port ${new URL(S.phone.address).port} through Windows Firewall on this PC, and put the phone on the workshop Wi-Fi, not mobile data.` : "";
+  $("pair").innerHTML = "";
+}
+async function save(ch, said) { try { await api("/api/setup", ch); await loadSetup(); loadHealth(); toast(said, true); return true; } catch (e) { fail(e); loadSetup(); return false; } }
+$("saveName").onclick = () => save({station_name: $("station_name").value}, "Station name saved.");
+$("saveShared").onclick = () => save({shared_dir: $("shared_dir").value}, $("shared_dir").value ? "Shared folder saved. Boards are being copied now." : "Shared folder removed.");
+$("saveArchive").onclick = () => save({archive_dir: $("archive_dir").value}, "Folder saved.");
+$("savePin").onclick = async () => { if (await save({engineer_pin: $("pin").value || "-"}, "PIN set.")) $("pin").value = ""; };
+$("noPin").onclick = async () => { if (await sure("Remove the PIN?", "Anyone at this screen will be able to change boards and settings.", "Remove")) save({engineer_pin: ""}, "PIN removed."); };
+$("phone").onchange = () => save({phone_enabled: $("phone").checked}, $("phone").checked ? "Phone check switched on." : "Phone check switched off.");
+$("showPair").onclick = async () => { try { $("pair").innerHTML = (await api("/api/phone/pair")).svg; } catch (e) { fail(e); } };
+$("unpair").onclick = async () => { if (await sure("Unpair every phone?", "Each phone must scan the new code before it can check again.", "Unpair")) try { await api("/api/phone/unpair", {}); loadSetup(); } catch (e) { fail(e); } };
+$("findCams").onclick = async () => {
+  $("camMsg").textContent = "Looking for cameras. This takes up to 20 seconds."; $("findCams").disabled = true; live(false, true);
+  try { const r = await api("/api/setup/cameras", {}); $("camMsg").textContent = r.why || "Click the picture that shows the board.";
+    $("cams").innerHTML = r.cameras.map(c => `<button data-i="${c.index}" class="${c.index === S.camera_index ? "on" : ""}">${c.jpeg ? `<img src="${c.jpeg}" alt="">` : `<div class="none">No picture</div>`}<span>Camera ${c.index}</span><span class="hint">${c.size ? c.size.join(" x ") : ""} ${esc(c.reason)}</span></button>`).join(""); }
+  catch (e) { $("camMsg").textContent = ""; fail(e); } finally { $("findCams").disabled = false; }
+};
+$("cams").onclick = async e => { const b = e.target.closest("[data-i]"); if (b && await save({camera_index: +b.dataset.i}, `Camera ${b.dataset.i} picked.`)) { $("cams").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); live(true); } };
+async function live(on, quiet) {
+  stopCam?.(); stopCam = null; $("live").hidden = !on; $("liveBtn").textContent = on ? "Hide picture" : "Show picture";
+  try { if (on) { await api("/api/preview", {on: true}); stopCam = livePicture($("live")); setTimeout(loadHealth, 1500); } else if (!quiet) await api("/api/preview", {on: false}); }
+  catch (e) { $("live").hidden = true; $("liveBtn").textContent = "Show picture"; fail(e); }
+}
+$("liveBtn").onclick = () => live(!stopCam);
+async function focus(lock) { try { await api("/api/setup/focus", {lock}); await live(true); await loadSetup(); toast(lock ? "Focus locked at this distance." : "Autofocus on.", true); } catch (e) { fail(e); } }
+$("focusBtn").onclick = () => focus(true); $("autoBtn").onclick = () => focus(false);
+const keyRow = t => { $("keyMsg").innerHTML = t ? `<div class="note"><b>${esc(t.what)}</b><div>${esc(t.why)} ${esc(t.do)}</div></div>` : ""; };
+$("saveKey").onclick = async () => { if (!$("key").value.trim()) return fail("Paste the key first."); try { const r = await api("/api/setup/key", {key: $("key").value}); $("key").value = ""; keyRow(r.test); await loadSetup(); loadHealth(); toast("Key saved and encrypted.", true); } catch (e) { fail(e); } };
+$("testKey").onclick = async () => { try { keyRow(await api("/api/setup/test", {})); } catch (e) { fail(e); } };
+$("again").onclick = loadHealth;
+async function text(url, fmt) { try { const r = await api(url); $("logText").textContent = fmt(r); } catch (e) { return fail(e); } $("logText").hidden = false; }
+$("showAudit").onclick = () => text("/api/audit", r => r.map(a => `${when(a.at)}  ${a.who || ""}  ${a.action}  ${a.target || ""}  ${a.note || ""}`).join("\n") || "Nothing changed yet");
+$("showLog").onclick = () => text("/api/setup/log", r => r.text || "The log is empty");
+window.addEventListener("pagehide", () => { if (stopCam) navigator.sendBeacon("/api/preview", new Blob(['{"on":false}'], {type: "application/json"})); });
+loadSetup().catch(fail); loadHealth();
+</script>
+</body>
+</html>
