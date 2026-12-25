@@ -223,6 +223,10 @@ class Station:
             self._halt("saving")                      # screens keep waiting until the result is on disk
             try:
                 return self._write_result()
+            except Exception as e:
+                self.error = (f"The check finished but its result couldn't be saved: {e}. Free some disk space or tell "
+                              f"your supervisor, then check the board again.")
+                raise RuntimeError(self.error) from e
             finally:
                 self.mode = "idle"
 
@@ -311,7 +315,7 @@ class Station:
             self._publish(frame, "Show board label to camera")
             return
         res, view = self.inspector.inspect(frame, board_ok_override=False if other else None)
-        if other:
+        if other and res.code == "WRONG_BOARD":
             res.reasons[0]["why"] = f"The label on this board says {other}, but {self.board_id} was picked."
         elif res.code in ("WRONG_BOARD", "BOARD_NOT_FOUND"):
             self._name_the_board(frame, res)
@@ -464,14 +468,14 @@ class Station:
         keyed one, so a standalone check with no key isn't queued to retry forever."""
         if self.exporter is None:
             return []
-        wh = self.s.get("export", {}).get("webhook", {})
+        wh = (self.s.get("export") or {}).get("webhook", {})
         return [t for t in self.exporter.targets()
                 if not (t == "webhook" and (not record.get("order_ref") or
                                             (not wh.get("token") and not record.get("launch_id"))))]
 
     def _send_started(self) -> None:
         """'Order logged / check started' stamp to the webhook (Ops Hub) as soon as verify begins."""
-        wh = self.s.get("export", {}).get("webhook", {})
+        wh = (self.s.get("export") or {}).get("webhook", {})
         if self.exporter is None or not wh.get("enabled") or not wh.get("send_started", True) or not self.job["order_ref"]:
             return
         if not wh.get("token") and not (self.job.get("launch") or {}).get("launch_id"):
@@ -560,6 +564,7 @@ class Station:
                 "result": None if res is None else res.to_dict(),
                 "settled": self.settled,
                 "last_file": self.last_file,
+                "last_image": self.last_file and "/results/" + "/".join(Path(self.last_file).with_suffix(".jpg").parts[-2:]),
                 "last_record_id": rec and rec["record_id"],
                 "last_result": rec and rec["result"],
                 "last_reasons": (rec and rec.get("reasons")) or [],

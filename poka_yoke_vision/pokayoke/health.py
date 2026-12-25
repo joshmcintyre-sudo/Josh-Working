@@ -54,7 +54,9 @@ def report(st, shared=None, phone=None) -> list[dict]:
     if scanner.available() != "zxing-cpp":
         out.append(row("Barcode reader", None, "QR codes only", "The zxing-cpp package isn't installed.", "Run INSTALL again."))
     for p in st.s.get("config_problems") or []:
-        out.append(row("Saved key", False, "Can't be read", p, "Enter the Ops Hub key again below."))
+        key = "settings file" not in p
+        out.append(row("Saved key" if key else "Settings file", False if key else None, "Can't be read" if key else "Was damaged", p,
+                       "Enter the Ops Hub key again below." if key else "Check the name, camera and folders on this page."))
     if st.exporter:
         h = st.exporter.health()
         wh = st.s["export"].get("webhook", {})

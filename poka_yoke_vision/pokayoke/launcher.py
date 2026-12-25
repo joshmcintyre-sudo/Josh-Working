@@ -28,7 +28,8 @@ def _port() -> int:
 def running(base: str) -> bool:
     """Our station answers here (another program on the same port doesn't count)."""
     try:
-        with urllib.request.urlopen(base + "/api/ping", timeout=2) as r:
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # a company proxy can't reach this PC
+        with direct.open(base + "/api/ping", timeout=2) as r:
             return json.load(r).get("app") == "pokayoke"
     except (OSError, ValueError, AttributeError):
         return False

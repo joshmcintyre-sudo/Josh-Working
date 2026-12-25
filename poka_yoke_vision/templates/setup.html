@@ -74,7 +74,7 @@
 <script src="/static/app.js?v={{ version }}"></script>
 <script>
 let S = {}, stopCam = null;
-const STATE = c => c.ok === true ? '<span class="pill ok">OK</span>' : c.ok === false ? '<span class="pill bad">Fix</span>' : '<span class="pill">Optional</span>';
+const STATE = c => c.ok === true ? '<span class="pill ok">OK</span>' : c.ok === false ? '<span class="pill bad">Fix</span>' : '<span class="pill">Note</span>';
 async function loadHealth() {
   try { const h = await api("/api/health");
     $("health").innerHTML = h.checks.map(c => `<tr><td><b>${esc(c.name)}</b></td><td>${STATE(c)}</td><td>${esc(c.what)}</td><td>${esc(c.why)}</td><td>${esc(c.do)}</td></tr>`).join(""); headerHealth(); } catch (e) { fail(e); }

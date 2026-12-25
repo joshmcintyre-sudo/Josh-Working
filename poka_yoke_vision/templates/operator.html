@@ -96,7 +96,7 @@
 <section class="screen center" data-screen="result" hidden>
   <div id="resultBanner" class="banner" role="status"></div>
   <div id="resultMsg" class="prompt big"></div>
-  <ul id="resultWhy" class="why"></ul>
+  <div class="seen"><img id="resultImg" alt="The checked picture, with each problem marked in red"><ul id="resultWhy" class="why"></ul></div>
   <ul id="resultItems" class="ok"></ul>
   <div class="row" id="failActions">
     <button class="cta huge" id="recheck">Check again</button>
@@ -315,7 +315,7 @@ async function tick() {
     if (s.job.session_id !== ctx.session) { show("idle"); return fail(`This check was replaced: ${s.job.operator || "someone"} started ${s.job.order_ref || "another check"} on this station.`); }
     if (s.mode !== "inspect") {                                        // finished by itself, or cancelled on another screen
       if (s.last_record_id) return showResult(s);
-      ctx.order ? await showModel() : show("idle"); return fail("This check was cancelled from another screen. Nothing was saved.");
+      ctx.order ? await showModel() : show("idle"); return fail(s.error || "This check was cancelled from another screen. Nothing was saved.");
     }
     const r = s.result;
     if (!r) { if (s.error) { $("banner").textContent = "Check camera"; $("why").innerHTML = whyList([{code: "CAMERA", what: "No result yet", why: s.error, do: ""}]); } return; }
@@ -343,6 +343,7 @@ function showResult(s) {
   $("resultBanner").textContent = pass ? "Pass" : qc ? "QC confirmed" : WORD[code] || (res === "NO_RESULT" ? "Unable to confirm" : `Fail: ${s.last_reasons.length} to fix`);
   $("resultMsg").textContent = s.prompt || "";
   $("resultWhy").innerHTML = pass || qc ? "" : whyList(s.last_reasons);
+  $("resultImg").hidden = !s.last_image; $("resultImg").src = s.last_image || "";
   $("resultItems").innerHTML = (pass && r ? okRows(r.components.filter(c => c.variant)) : "") +
     (qc ? `<li><b>QC</b> Confirmed by hand by ${esc(s.qc.by)}, ${esc(when(s.qc.at))}${s.qc.note ? ": " + esc(s.qc.note) : ""}</li>` : "");
   $("failActions").hidden = pass || qc; $("qcBox").hidden = true;

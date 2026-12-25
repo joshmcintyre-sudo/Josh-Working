@@ -1,0 +1,8 @@
+# What the station needs. After a change run:  tools/lock.sh   (writes the pinned, hash-checked requirements*.txt)
+flask                     # web screens
+cheroot                   # web server (HTTP for the station, HTTPS for the phone page)
+opencv-python-headless    # camera and vision
+numpy
+zxing-cpp                 # barcodes and QR codes
+segno                     # prints board labels and the phone pairing code
+cryptography              # certificate for the phone page

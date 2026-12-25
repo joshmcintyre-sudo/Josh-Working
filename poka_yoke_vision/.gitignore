@@ -17,3 +17,5 @@ phone.key
 __pycache__/
 .pytest_cache/
 dist/
+station.last-good.json
+station.json.damaged

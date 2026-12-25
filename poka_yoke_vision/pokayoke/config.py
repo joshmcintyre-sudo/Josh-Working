@@ -15,7 +15,7 @@ import platform
 import secrets as pysecrets
 from pathlib import Path
 
-from .files import read_json, write_json
+from .files import read_json, write_bytes, write_json
 
 ROOT = Path(__file__).resolve().parent.parent
 VERSION = (ROOT / "VERSION").read_text().strip() if (ROOT / "VERSION").exists() else "dev"
@@ -157,14 +157,24 @@ def load_settings(path: Path, data: Path | None = None) -> dict:
     path = Path(path)
     data = Path(data) if data else (data_dir() if path.parent == ROOT else path.parent)
     s = merge(DEFAULTS, read_json(path)) if path.exists() else merge(DEFAULTS, {})
-    local = data / "station.json"
+    local, problems = data / "station.json", []
     if local.exists():
-        s = merge(s, read_json(local))
+        try:
+            s = merge(s, read_json(local))
+        except ValueError as e:                              # never let one bad file stop the line
+            keep = local.with_name("station.json.damaged")
+            local.replace(keep)
+            good = data / "station.last-good.json"
+            problems.append(f"The settings file was damaged ({e}) and was set aside as {keep.name}. "
+                            + ("The last good copy is in use; check the settings on this page." if good.exists()
+                               else "Name the station and pick the camera again on this page."))
+            if good.exists():
+                write_bytes(local, good.read_bytes())
+                s = merge(s, read_json(local))
     store = SecretStore(data)
     for plain in {path.with_name("secrets.json"), data / "secrets.json"}:
         if plain.exists():
             s = merge(s, _import_plain_secrets(plain, store))
-    problems = []
     for name, (a, b, c) in SECRETS.items():
         try:
             v = store.get(name)
@@ -187,6 +197,7 @@ def save_local(settings: dict, changes: dict) -> None:
     path = Path(settings["data_dir"]) / "station.json"
     cur = read_json(path) if path.exists() else {}
     write_json(path, merge(cur, changes))
+    write_bytes(path.with_name("station.last-good.json"), path.read_bytes())
     for k, v in changes.items():
         settings[k] = merge(settings[k], v) if isinstance(v, dict) and isinstance(settings.get(k), dict) else v
     settings["configured"] = True

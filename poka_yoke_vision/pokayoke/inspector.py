@@ -249,8 +249,15 @@ def wrong_part(c: Component, seen: list[float] | None, score: float, want: str |
     accepted = " or ".join([usual] + list(c.alt_materials))          # e.g. "black or white"
     looks = colour.describe(seen)
     msg = f"WRONG PART? {c.label} should be {accepted}, this looks {looks}"
+    why = f"Something is there, but it looks {looks} and this part was taught as {accepted}."
+    if looks == accepted and seen and c.colour_lab:              # same colour word: say how it differs instead
+        dl = seen[0] - c.colour_lab[0]
+        shade = "lighter" if dl > 12 else "darker" if dl < -12 else "a different shade"
+        msg = f"WRONG PART? {c.label} doesn't look like the taught part ({looks}, but {shade})"
+        why = f"Something {looks} is there, but it is {shade} than the taught part or a different shape."
+        why = why.replace("a different shade than the taught part or", "not the taught shade or it is")
     return ComponentResult(c.id, c.label, c.part_number, c.expected_count, 0, "WRONG_PART", round(score, 3), msg, c.roi,
-                           why=f"Something is there, but it looks {looks} and this part was taught as {accepted}.",
+                           why=why,
                            do=f"Swap it for the right {c.label}, or take out whatever is covering it.")
 
 
@@ -556,7 +563,7 @@ class Inspector:
         mask = self._count_mask(c, _crop(live, c.roi), _crop(self.empty, c.roi))
         area = cv2.countNonZero(mask)
         n, _, stats, _ = cv2.connectedComponentsWithStats(mask)
-        blobs = int((stats[1:, cv2.CC_STAT_AREA] >= 0.35 * c.unit_area).sum()) if n > 1 else 0
+        blobs = int((stats[1:, cv2.CC_STAT_AREA] >= 0.5 * c.unit_area).sum()) if n > 1 else 0
         by_area = int(round(area / c.unit_area))
         found = max(by_area, blobs) if by_area > 0 else 0
         if c.expected_count == 1:                              # one loose item (bag, sheet, keys) lying anywhere
@@ -760,7 +767,7 @@ class Inspector:
 
 # ---------------------------------------------------------------- drawing
 # pass / fail colours are the ones on the Production Controls screens (#2E7D32, #B3261E); bronze #876044
-GREEN, RED, AMBER, WHITE = (50, 125, 46), (30, 38, 179), (68, 96, 135), (255, 255, 255)
+GREEN, RED, GREY, WHITE = (50, 125, 46), (30, 38, 179), (51, 51, 51), (255, 255, 255)
 
 
 def annotate(img: np.ndarray, res: InspectionResult) -> np.ndarray:
@@ -769,7 +776,7 @@ def annotate(img: np.ndarray, res: InspectionResult) -> np.ndarray:
     t = max(1, round(2 * k))
     for c in res.components:
         x, y, w, h = c.roi
-        col = GREEN if c.status == "OK" else (AMBER if c.status in ("SHORT", "EXTRA") else RED)
+        col = GREEN if c.status == "OK" else RED
         if c.grid:
             rows, cols = c.grid
             for i in range(1, rows):
@@ -788,7 +795,7 @@ def annotate(img: np.ndarray, res: InspectionResult) -> np.ndarray:
             tx, ty = min(x, max(0, out.shape[1] - tw - 6)), max(th + 8, y)
             cv2.rectangle(out, (tx, ty - th - 8), (tx + tw + 6, ty), col, -1)
             cv2.putText(out, tag, (tx + 3, ty - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6 * k, WHITE, t)
-    banner = GREEN if res.passed else (AMBER if not res.lighting_ok else RED)
+    banner = GREEN if res.passed else (GREY if not res.lighting_ok else RED)
     cv2.rectangle(out, (0, 0), (out.shape[1], round(44 * k)), banner, -1)
     text = f"{res.board_id}: {res.message}"
     fs = 0.9 * k

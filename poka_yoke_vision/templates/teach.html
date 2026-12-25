@@ -47,7 +47,7 @@
     <div id="info" class="hint"></div>
     <div id="notready" class="note" hidden></div>
     <div class="scroll"><table>
-      <thead><tr><th>Part</th><th>Number</th><th>Qty</th><th>Layout</th><th>Colour</th><th>Also</th></tr></thead>
+      <thead><tr><th>Part and number</th><th>Qty</th><th>Layout</th><th>Colour</th><th>Also</th></tr></thead>
       <tbody id="rows"></tbody>
     </table></div>
     <details><summary>Fine tuning</summary>
@@ -117,11 +117,11 @@ const opts = (list, v) => Object.entries(list).map(([k, t]) => `<option value="$
 const MAT = {auto: "Not sure", steel: "Steel", black: "Black", white: "White", bag: "Bag", colour: "Coloured"};
 function rows() {
   $("rows").innerHTML = board.components.map((c, i) => `<tr class="${i === sel ? "sel" : ""}" data-i="${i}">
-    <td style="min-width:130px"><input data-k="label" aria-label="Part name" value="${esc(c.label)}"></td><td style="min-width:90px"><input data-k="part_number" aria-label="Part number" value="${esc(c.part_number || "")}"></td>
-    <td>${c.method === "grid" ? `<input data-k="grid" aria-label="Rows x columns" value="${c.grid_rows}x${c.grid_cols}" style="width:58px">` : `<input data-k="expected_count" aria-label="Quantity" type="number" min="1" value="${c.expected_count}" style="width:58px">`}</td>
-    <td><select data-k="method" aria-label="Layout">${opts(LAYOUT, c.method)}</select></td><td><select data-k="material" aria-label="Colour">${opts(MAT, c.material || "auto")}</select></td>
-    <td><select data-k="alt_materials" aria-label="Also comes in">${opts({"": "-", white: "White", black: "Black", steel: "Steel"}, (c.alt_materials || [])[0] || "")}</select></td></tr>`).join("") ||
-    `<tr><td colspan="6">No parts yet. Drag a box around each part on the picture.</td></tr>`;
+    <td style="min-width:210px"><input data-k="label" aria-label="Part name" value="${esc(c.label)}"><input data-k="part_number" aria-label="Part number" placeholder="Part number" value="${esc(c.part_number || "")}" style="margin-top:4px;font-size:14px"></td>
+    <td>${c.method === "grid" ? `<input data-k="grid" aria-label="Rows x columns" value="${c.grid_rows}x${c.grid_cols}" style="width:64px">` : `<input data-k="expected_count" aria-label="Quantity" type="number" min="1" value="${c.expected_count}" style="width:64px">`}</td>
+    <td style="min-width:122px"><select data-k="method" aria-label="Layout">${opts(LAYOUT, c.method)}</select></td><td style="min-width:98px"><select data-k="material" aria-label="Colour">${opts(MAT, c.material || "auto")}</select></td>
+    <td style="min-width:78px"><select data-k="alt_materials" aria-label="Also comes in">${opts({"": "-", white: "White", black: "Black", steel: "Steel"}, (c.alt_materials || [])[0] || "")}</select></td></tr>`).join("") ||
+    `<tr><td colspan="5">No parts yet. Drag a box around each part on the picture.</td></tr>`;
 }
 $("rows").addEventListener("change", e => {
   const tr = e.target.closest("tr[data-i]"); if (!tr) return;
