@@ -88,7 +88,7 @@ async function loadSetup() {
   $("focusBtn").textContent = S.focus === null ? "Lock focus" : "Lock focus again"; $("autoBtn").hidden = S.focus === null;
   $("phone").checked = S.phone.enabled; $("phoneBox").hidden = !S.phone.running;
   $("phoneMsg").innerHTML = S.phone.enabled && S.phone.error ? `<div class="note">${esc(S.phone.error)}</div>` : "";
-  $("phoneAddr").textContent = S.phone.address ? `If the phone can't open it: allow port ${new URL(S.phone.address).port} through Windows Firewall on this PC, and put the phone on the workshop Wi-Fi, not mobile data.` : "";
+  $("phoneAddr").textContent = S.phone.address ? `If the phone can't open it: 1. Put the phone on the workshop Wi-Fi, not mobile data. 2. Run ALLOW_PHONE on this PC once (it opens port ${new URL(S.phone.address).port}, an admin has to approve). It is here: ${S.app_dir}` : "";
   $("pair").innerHTML = "";
 }
 async function save(ch, said) { try { await api("/api/setup", ch); await loadSetup(); loadHealth(); toast(said, true); return true; } catch (e) { fail(e); loadSetup(); return false; } }

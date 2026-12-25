@@ -144,7 +144,7 @@ class Shared:
         self.last_backup = day
 
     def backup(self) -> Path:
-        """One zip per weekday, so the last 7 days are always there. Restore = unzip into the data folder."""
+        """One zip per weekday, so the last 7 days are always there. RESTORE.bat puts one back."""
         dest = self.root / "backup" / slug(self.st.name) / f"{datetime.now():%a}.zip"
         data = Path(self.st.s.get("data_dir") or self.st.results_dir.parent)
         with tempfile.TemporaryDirectory() as tmp:

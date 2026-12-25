@@ -47,6 +47,14 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File tools\uninstall.ps1
           if (Test-Path "$env:ProgramData\UtemasterPokaYoke\app") { throw 'app not removed' }
           if (-not (Test-Path "$env:ProgramData\UtemasterPokaYoke\data\station.json")) { throw 'data was removed' }
+      - name: The one-line install from the start guide (keeps the earlier data)
+        if: github.event_name == 'push'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:POKAYOKE_BRANCH = '${{ github.ref_name }}'
+          irm "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/poka_yoke_vision/tools/get.ps1" | iex
+          .\tools\ci_check.ps1
       - uses: actions/upload-artifact@v6
         with:
           name: PokaYokeStation

@@ -103,7 +103,7 @@ try {
     if (Test-Path $new) { Remove-Item $new -Recurse -Force }
     New-Item -ItemType Directory -Force $new | Out-Null
     foreach ($i in 'pokayoke', 'static', 'templates', 'tools', 'docs', 'station.pyw', 'settings.json', 'requirements.txt', '.python-version', 'VERSION',
-                   'README.md', 'INSTALL.bat', 'ALLOW_PHONE.bat', 'UNINSTALL.bat') {
+                   'README.md', 'INSTALL.bat', 'ALLOW_PHONE.bat', 'RESTORE.bat', 'UNINSTALL.bat') {
         $from = Join-Path $Source $i
         if (Test-Path $from) { Copy-Item $from $new -Recurse -Force }
     }

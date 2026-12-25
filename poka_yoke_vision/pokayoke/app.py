@@ -501,7 +501,7 @@ def create_app(station: Station, shared: Shared | None = None, phone=None) -> Fl
         cams = {k: s[k] for k in ("camera_index", "width", "height", "focus")}
         return jsonify({"station_name": s["station_name"], **cams, "shared_dir": s.get("shared_dir", ""),
                         "archive_dir": s.get("archive_dir", ""), "has_pin": bool(s.get("engineer_pin")),
-                        "has_key": bool(s["export"].get("webhook", {}).get("token")), "data_dir": s.get("data_dir", ""),
+                        "has_key": bool(s["export"].get("webhook", {}).get("token")), "data_dir": s.get("data_dir", ""), "app_dir": str(ROOT),
                         "phone": phone.info() if phone else {"enabled": False}, "configured": s.get("configured", True)})
 
     @app.post("/api/setup/cameras")
